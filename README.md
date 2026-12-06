@@ -1,0 +1,2 @@
+# -tfayeciSimulasyon
+Biritfayeci Simülasyonu
