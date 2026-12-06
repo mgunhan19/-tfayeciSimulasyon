@@ -1,2 +1,2 @@
-# -tfayeciSimulasyon
-Biritfayeci Simülasyonu
+# ItfayeciSimulasyon
+Bir itfayeci Simülasyonu
