@@ -1,0 +1,274 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Simulasyon_gameCharacter.h"
+#include "FirefighterCharacter.generated.h"
+
+class AFireExtinguisher;
+class ACivilianVictim;
+class UAudioComponent;
+
+/**
+ * İtfaiyeci Aktif Ekipman Slotu
+ */
+UENUM(BlueprintType)
+enum class EFirefighterTool : uint8
+{
+	Extinguisher  UMETA(DisplayName = "Yangın Söndürücü / Hortum"),
+	FireAxe       UMETA(DisplayName = "İtfaiye Baltası (Kapı Kırma)"),
+	ThermalCamera UMETA(DisplayName = "Termal Kamera Modu")
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOxygenDepletedSignature, AFirefighterCharacter*, Firefighter);
+
+/**
+ * İtfaiye ve İlk Müdahale Karakteri
+ */
+UCLASS()
+class SIMULASYON_GAME_API AFirefighterCharacter : public ASimulasyon_gameCharacter
+{
+	GENERATED_BODY()
+
+public:
+	AFirefighterCharacter();
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+
+public:
+	virtual void Tick(float DeltaTime) override;
+
+	// ----------------- OKSİJEN & DAYANIKLILIK -----------------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Oxygen")
+	float OxygenPercent = 100.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Oxygen")
+	float MaxOxygenPercent = 100.0f;
+
+	/** Dumanlı ortamda saniyede tükenen oksijen yüzdesi */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Oxygen")
+	float OxygenDepletionRate = 2.0f;
+
+	/** Karakter şu anda duman veya zehirli gaz bölgesinde mi? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Firefighter|Oxygen")
+	bool bIsInSmokeZone = false;
+
+	// ----------------- SICAKLIK & SAĞLIK -----------------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Health", meta = (ClampMin = "0.0", ClampMax = "100.0"))
+	float Health = 100.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Health", meta = (ClampMin = "10.0", ClampMax = "200.0"))
+	float MaxHealth = 100.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Firefighter|Health")
+	float BodyTemperature = 37.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Health")
+	float MaxSafeTemperature = 65.0f;
+
+	/** Aşırı ısıda saniyedeki sağlık kaybı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Health")
+	float HeatDamageRate = 4.5f;
+
+	/** Oksijen tükendiğinde dumanda saniyedeki sağlık kaybı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Health")
+	float SmokeNoOxygenDamageRate = 6.0f;
+
+	/** Ateşten uzaklaşınca saniyedeki soğuma (°C/sn) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Health")
+	float CoolingRecoveryRate = 4.5f;
+
+	// ----------------- HAREKET HIZLARI & EĞİLME -----------------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Movement")
+	float NormalWalkSpeed = 550.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Movement")
+	float HeavyHoseWalkSpeed = 420.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Movement")
+	float CarryVictimWalkSpeed = 300.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Movement")
+	float CrouchWalkSpeed = 270.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Movement")
+	bool bIsCrouchingLow = false;
+
+	// ----------------- EKİPMAN & TERMAL & TELSİZ -----------------
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	EFirefighterTool ActiveTool = EFirefighterTool::Extinguisher;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	bool bIsThermalVisionActive = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Equipment", meta = (ClampMin = "80.0", ClampMax = "400.0"))
+	float AxeReachDistance = 220.0f;
+
+	/** SCBA oksijen maskesi nefes sesi */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Components")
+	UAudioComponent* SCBABreathAudio;
+
+	/** Aktif telsiz mesajı (HUD'da gösterilir) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Radio")
+	FString LastRadioMessage;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Radio")
+	float RadioMessageTimer = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	AFireExtinguisher* EquippedExtinguisher;
+
+	/** Ekipmanın takılacağı soket adı */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	FName WeaponAttachSocket = TEXT("hand_r");
+
+	/** Ortamı yangın ve fener için loş/gece yap */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Atmosphere")
+	bool bMakeEnvironmentDark = true;
+
+	bool bIsSprayingExtinguisher = false;
+
+	/** Otomatik oynanış kaydı (Demo Director) aktifken manuel fare bırakma kontrolünü devre dışı bırakır */
+	bool bAutoDemoActive = false;
+
+	// ----------------- KAZAZEDE TAHLİYE / DESTEK -----------------
+	/** Şu anda kolunda taşınan / destek olunan yaralı sivil */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Rescue")
+	ACivilianVictim* AssistedVictim = nullptr;
+
+	/** Şu anda taşınan acil ilk yardım çantası */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Rescue")
+	class AEmergencyMedKitActor* CarriedMedKit = nullptr;
+
+	/** Yangın hortumunun bağlı olduğu itfaiye aracı */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	class AFireTruckVehicle* ConnectedFireTruck = nullptr;
+
+	/** Karakter elinde araçtan çekilmiş yüksek basınçlı hortum tutuyor mu? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	bool bHasTruckHose = false;
+
+	/** Araç hortumunun maksimum uzama uzunluğu (cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Equipment", meta = (ClampMin = "1500.0", ClampMax = "8000.0"))
+	float MaxHoseLengthCm = 4200.0f;
+
+	/** Hortum su vanası açık mı? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	bool bHoseValveOpen = true;
+
+	/** Hortum ucu yere bırakıldı mı? (İkinci [R] ile bırakılır, yanına gidip tekrar [R] ile alınır) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	bool bHoseDroppedOnGround = false;
+
+	/** Hortumun yere bırakıldığı dünya koordinatı */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	FVector DroppedHoseLocation = FVector::ZeroVector;
+
+	/** Araçtan indikten sonra hemen geri binmeyi önleyen bekleme süresi */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Vehicle")
+	float VehicleInteractCooldown = 0.0f;
+
+	// ----------------- İSTASYON BAŞLANGIÇ DURUMU -----------------
+	/** Her senaryo istasyon nöbet odasında yatakta başlar; ihbar gelince [T] ile kalkılır */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|State")
+	bool bIsSleepingInBed = false;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|State")
+	FVector SavedBedWakeUpLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|State")
+	FRotator SavedBedWakeUpRotation = FRotator::ZeroRotator;
+
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void WakeUpFromBed();
+
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Equipment")
+	void EquipFireHoseFromTruck(class AFireTruckVehicle* Truck);
+
+	/** Hortum ucundaki söndürme maddesini (Su / Köpük / Kuru Toz) değiştir */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Equipment")
+	void CycleHoseNozzleAgent();
+
+	/** Orman hayvanlarını güvenli bölgeye yönlendirme sinyali (korna / bağırma) */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Wildlife")
+	void TriggerAnimalHerdingSignal();
+
+	// ----------------- FENER / AYDINLATMA -----------------
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Components")
+	class USpotLightComponent* Flashlight;
+
+	/** Başlangıçta karakterin elinde doğacak söndürücü sınıfı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Equipment")
+	TSubclassOf<AFireExtinguisher> DefaultExtinguisherClass;
+
+	// ----------------- OLAYLAR -----------------
+	UPROPERTY(BlueprintAssignable, Category = "Firefighter|Events")
+	FOnOxygenDepletedSignature OnOxygenDepleted;
+
+	// ----------------- FONKSİYONLAR -----------------
+	/** Yangın tüpünü / hortumu kuşan */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void EquipExtinguisher(AFireExtinguisher* NewExtinguisher);
+
+	/** Söndürme tetiğine bas */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void StartExtinguishAction();
+
+	/** Söndürme tetiğini bırak */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void StopExtinguishAction();
+
+	/** Feneri aç / kapa */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void ToggleFlashlight();
+
+	/** Aktif ekipmanı seç (1: Söndürücü, 2: Balta, 3: Termal Kamera) */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void SelectTool(EFirefighterTool NewTool);
+
+	/** Termal kamera modunu aç / kapa */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void ToggleThermalCamera();
+
+	/** İtfaiye baltası ile kapı / engel kırma saldırısı */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void SwingFireAxe();
+
+	/** Duman altında eğilme modunu aç / kapa */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void ToggleLowCrouch();
+
+	/** Kısa telsiz durum raporu / komut yayını */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void TriggerRadioReport();
+
+	UFUNCTION(BlueprintPure, Category = "Firefighter|Status")
+	float GetHealthRatio() const { return (MaxHealth > 0.0f) ? FMath::Clamp(Health / MaxHealth, 0.0f, 1.0f) : 0.0f; }
+
+	/** Yakındaki söndürücü veya sivil ile etkileşime geç */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void InteractWithNearbyExtinguisher();
+
+	/** Duman bölgesine giriş / çıkış */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Status")
+	void SetInSmokeZone(bool bInSmoke) { bIsInSmokeZone = bInSmoke; }
+
+	UFUNCTION(BlueprintPure, Category = "Firefighter|Status")
+	float GetOxygenRatio() const { return FMath::Clamp(OxygenPercent / MaxOxygenPercent, 0.0f, 1.0f); }
+
+	/** İtfaiyeci reflektörlü müdahale üniforması ve ekipman giysisini uygula */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Visuals")
+	void ApplyFirefighterUniform();
+
+	/** Kask, SCBA sırt oksijen tüpü ve teçhizat donanımını ekle */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Visuals")
+	void SetupFirefighterEquipment();
+
+private:
+	float AxeCooldown = 0.0f;
+	void UpdateVitalsAndEnvironment(float DeltaTime);
+	void UpdateMovementSpeed();
+};

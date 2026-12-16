@@ -1,0 +1,215 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "WildfireWindController.generated.h"
+
+class AFireActor;
+class UStaticMeshComponent;
+
+/**
+ * Orman zemin / bitki örtüsü yakıt türü (yayılma hızını belirler)
+ */
+UENUM(BlueprintType)
+enum class EWildfireGroundFuel : uint8
+{
+	DryBrush     UMETA(DisplayName = "Kuru Çalı (Çok Hızlı Tutuşma)"),
+	ForestTrees  UMETA(DisplayName = "Çam / Ağaç Örtüsü (Hızlı)"),
+	BareGround   UMETA(DisplayName = "Çıplak Zemin / Kaya (Çok Yavaş)"),
+	WetFirebreak UMETA(DisplayName = "Islatılmış Yangın Hattı (Yayılmayı Durdurur)")
+};
+
+/**
+ * Performanslı Grid Tabanlı Orman Yangını Hücresi
+ */
+USTRUCT()
+struct FWildfireGridCell
+{
+	GENERATED_BODY()
+
+	FIntPoint Coord = FIntPoint::ZeroValue;
+	FVector WorldCenter = FVector::ZeroVector;
+	EWildfireGroundFuel FuelType = EWildfireGroundFuel::DryBrush;
+	float Moisture = 0.0f;      // 0 = Kuru, 1 = Tam ıslak (yangın hattı)
+	float HeatAccum = 0.0f;     // 0..100 -> 100 olunca tutuşur
+	bool bHasFire = false;
+	bool bSimplifiedFar = false;
+};
+
+/**
+ * Havada süzülen kıvılcım / kor (Ember Spotting)
+ */
+USTRUCT()
+struct FAirborneEmber
+{
+	GENERATED_BODY()
+
+	FVector Location = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	float LifeRemaining = 0.0f;
+};
+
+/**
+ * Senaryo A (Orman Yangını):
+ * - Dinamik rüzgâr sistemi (yön, hız km/s, esinti/gust dalgalanmaları)
+ * - Grid tabanlı hafif yangın yayılma simülasyonu (rüzgâr yönünde hızlı, ters yönde yavaş)
+ * - Kuru çalı/ağaç vs ıslak/çıplak zemin yakıt katsayıları
+ * - Havada kıvılcım/kor (ember) atlaması ve uzak noktalarda yeni odaklar
+ * - Rüzgâr yönünde savrulan yoğun duman ve görüş düşüşü
+ * - Hortumla ıslatma / yangın hattı (firebreak) açma & dere/hidrant su ikmal noktası
+ * - Helikopter su atma desteği
+ */
+UCLASS()
+class SIMULASYON_GAME_API AWildfireWindController : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AWildfireWindController();
+
+protected:
+	virtual void BeginPlay() override;
+
+public:
+	virtual void Tick(float DeltaTime) override;
+
+	// ----------------- DİNAMİK RÜZGÂR PARAMETRELERİ -----------------
+	/** Güncel rüzgâr yön vektörü (normalize 2D) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Wind")
+	FVector WindDirection = FVector(1.0f, 0.30f, 0.0f);
+
+	/** Güncel normalize rüzgâr şiddeti (0.0 - 1.0) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Wind", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float WindStrength = 0.65f;
+
+	/** Taban rüzgâr hızı (km/s) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Wind", meta = (ClampMin = "0.0", ClampMax = "120.0"))
+	float BaseWindSpeedKmH = 44.0f;
+
+	/** Anlık esinti dahil rüzgâr hızı (km/s - HUD'da gösterilir) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Wind")
+	float CurrentWindSpeedKmH = 44.0f;
+
+	/** Esinti (gust) sıklığı (sn) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Wind", meta = (ClampMin = "5.0", ClampMax = "90.0"))
+	float GustIntervalSeconds = 12.0f;
+
+	/** Esinti süresi (sn) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Wind", meta = (ClampMin = "2.0", ClampMax = "20.0"))
+	float GustDurationSeconds = 7.0f;
+
+	/** Esinti anında eklenen hız çarpanı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Wind", meta = (ClampMin = "1.0", ClampMax = "2.5"))
+	float GustSpeedMultiplier = 1.65f;
+
+	/** Rüzgâr yönünün yavaşça sapma açısı (derece) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Wind", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float WindShiftMaxDegrees = 32.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Wind")
+	bool bIsGustActive = false;
+
+	// ----------------- GRİD TABANLI YAYILMA & YAKIT -----------------
+	/** Yayılma hücresi boyutu (cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Grid", meta = (ClampMin = "150.0", ClampMax = "800.0"))
+	float GridCellSizeCm = 320.0f;
+
+	/** Grid yarı genişliği (hücre sayısı) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Grid", meta = (ClampMin = "4", ClampMax = "20"))
+	int32 GridHalfExtentCells = 10;
+
+	/** Rüzgâr yönünde yayılma hız çarpanı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "1.0", ClampMax = "8.0"))
+	float DownwindSpreadMultiplier = 4.6f;
+
+	/** Rüzgâra ters yönde yayılma hız çarpanı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float UpwindSpreadMultiplier = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "4.0", ClampMax = "60.0"))
+	float WindSpreadInterval = 9.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "1", ClampMax = "40"))
+	int32 MaxExtraWildfires = 24;
+
+	/** Uzaktaki yangınların basitleştirilmiş simülasyona geçme mesafesi (cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Performance", meta = (ClampMin = "1500.0", ClampMax = "12000.0"))
+	float SimplifiedFarDistanceCm = 4200.0f;
+
+	// ----------------- KIVILCIM / KOR (EMBER) ATLAMASI -----------------
+	/** Havada kıvılcım/kor fırlatma aralığı (sn) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Embers", meta = (ClampMin = "2.0", ClampMax = "45.0"))
+	float EmberLaunchInterval = 4.5f;
+
+	/** Korun yere indiğinde kuru alanda yeni yangın başlatma olasılığı (0-1) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Embers", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float EmberIgnitionChance = 0.55f;
+
+	// ----------------- DUMAN & GÖRÜŞ ETKİSİ -----------------
+	/** Oyuncu rüzgâr altı yoğun duman içindeyken hesaplanan görüş düşüşü (0-1) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Smoke")
+	float DownwindSmokeVisibilityPenalty = 0.0f;
+
+	// ----------------- YANGIN HATTI & SU KAYNAĞI -----------------
+	/** Dere / Hidrant su ikmal noktası konumu */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|WaterSource")
+	FVector WaterSourceLocation = FVector(-650.0f, -850.0f, 0.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|WaterSource", meta = (ClampMin = "150.0", ClampMax = "1000.0"))
+	float WaterRefillRadius = 420.0f;
+
+	/** Islatılan yangın hattı hücresi sayısı (görev ve HUD geri bildirimi için) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Firebreak")
+	int32 WettedFirebreakCellCount = 0;
+
+	/** Helikopter su atma desteği aktif mi? */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Helicopter")
+	bool bEnableHelicopterSupport = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Helicopter", meta = (ClampMin = "20.0", ClampMax = "120.0"))
+	float HelicopterDropInterval = 45.0f;
+
+	// ----------------- API FONKSİYONLARI -----------------
+	/** Hortumla belirli bir dünya konumunu ıslat -> Yangın hattı (firebreak) oluşturur */
+	UFUNCTION(BlueprintCallable, Category = "Wildfire|Firebreak")
+	void WetGroundAtLocation(const FVector& WorldLocation, float WetAmount = 0.45f, float RadiusCm = 280.0f);
+
+	/** Verilen dünya konumundaki nem/ıslaklık oranını döndür (0-1) */
+	UFUNCTION(BlueprintPure, Category = "Wildfire|Firebreak")
+	float GetGroundMoistureAtLocation(const FVector& WorldLocation) const;
+
+	/** Verilen dünya konumunda yeni bir orman yangını odağı başlat (ör. yanan hayvan veya kor) */
+	UFUNCTION(BlueprintCallable, Category = "Wildfire|Spread")
+	AFireActor* IgniteWildfireSpot(const FVector& WorldLocation, float InitialIntensity = 52.0f);
+
+	/** Rüzgâr yönünün pusula adını döndür (K, KD, D, GD, G, GB, B, KB) */
+	UFUNCTION(BlueprintPure, Category = "Wildfire|Wind")
+	FString GetWindCompassLabel() const;
+
+private:
+	FVector BaseWindDirection = FVector(1.0f, 0.30f, 0.0f);
+	float WindTime = 0.0f;
+	float GustCooldown = 8.0f;
+	float GustActiveRemaining = 0.0f;
+	float SpreadTimer = 7.0f;
+	float GridSimTimer = 0.0f;
+	float EmberTimer = 4.0f;
+	float HeliTimer = 32.0f;
+	int32 SpawnedWildfireCount = 0;
+	bool bTriggeredArrivalAnimalIgnition = false;
+
+	TMap<FIntPoint, FWildfireGridCell> FireGrid;
+	TArray<FAirborneEmber> ActiveEmbers;
+
+	FIntPoint WorldToGridCoord(const FVector& WorldPos) const;
+	void InitializeFireGrid();
+	void UpdateDynamicWind(float DeltaTime);
+	void UpdateFireGridSimulation(float DeltaTime);
+	void UpdateEmbers(float DeltaTime);
+	void UpdateDownwindSmokeDrift(float DeltaTime);
+	void TryWindDrivenSpread();
+	void TriggerHelicopterWaterDrop();
+	void CheckWaterSourceRefill(float DeltaTime);
+};

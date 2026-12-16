@@ -1,0 +1,45 @@
+# Unreal Engine generated / build / cache directories
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Build/
+Platforms/*/Binaries/
+Platforms/*/Intermediate/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Visual Studio / IDE generated files
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.user
+*.xcodeproj
+*.xcworkspace
+
+# OS / temporary files
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+__pycache__/
+*.pyc
+
+# Epic Games Fab third-party asset packs (see ASSET_CREDITS.md for Fab links)
+Content/Modern_House_V1/
+Content/Mega_Street_Props_Pack/
+Content/Factory_Pack_V1/
+Content/DZ_Assets/
+
+# Raw pre-import Poly Haven source archives (already imported into UE)
+Content/FireSimulation/ImportedAssets/Source/
+
+# Local video exports
+YouTube_Export/
