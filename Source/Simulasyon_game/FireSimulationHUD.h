@@ -30,6 +30,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void ToggleMissionPanel() { bIsMissionPanelExpanded = !bIsMissionPanelExpanded; }
 
+	/** Vitrin videosu kaydı için menü sekmesini ve seçili senaryoyu programatik ayarlar */
+	void SetShowcaseMenuState(int32 TabIndex, int32 ScenarioIndex)
+	{
+		ActiveMenuTab = static_cast<EMainMenuTab>(FMath::Clamp(TabIndex, 0, 2));
+		MenuSelectedIndex = FMath::Max(0, ScenarioIndex);
+	}
+
 private:
 	enum class EMainMenuTab : uint8
 	{
@@ -56,6 +63,7 @@ private:
 	void DrawPriorityAndGuidanceOverlay(AFireMissionManager* MissionManager);
 	void DrawDrivingOverlay(class AFireTruckVehicle* Truck);
 	void DrawFirefighterVitals(class AFirefighterCharacter* Firefighter);
+	void DrawSCBAVisorOverlay(class AFirefighterCharacter* Firefighter);
 	void DrawThermalOverlay(class AFirefighterCharacter* Firefighter);
 	void DrawAudioControls();
 	void DrawCrosshair();
@@ -72,5 +80,7 @@ private:
 	UPROPERTY() TObjectPtr<class UTexture2D> TexBtnRed = nullptr;
 	UPROPERTY() TObjectPtr<class UTexture2D> TexSurvivalCard = nullptr;
 	UPROPERTY() TObjectPtr<class UTexture2D> TexMedicalCard = nullptr;
+	UPROPERTY() TObjectPtr<class UTexture2D> TexSCBAVisor = nullptr;
+	UPROPERTY() TObjectPtr<class UTexture2D> TexVisorCondensation = nullptr;
 };
 

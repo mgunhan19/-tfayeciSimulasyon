@@ -22,6 +22,7 @@ public class Simulasyon_game : ModuleRules
 			"SlateCore",
 			"RenderCore",
 			"Niagara",
+			"CableComponent",
 			"MovieSceneCapture",
 			"MovieScene",
 			"MovieSceneTracks",

@@ -51,9 +51,9 @@ void ANavigationArrow::Tick(float DeltaTime)
 
 	FloatTimer += DeltaTime * 3.0f;
 
-	// Yavaşça yukarı aşağı süzülme efekti
+	// Yavaşça yukarı aşağı süzülme efekti (daha yüksek ve net görüş hizasında)
 	FVector NewLoc = InitialLocation;
-	NewLoc.Z += FMath::Sin(FloatTimer) * 25.0f;
+	NewLoc.Z += 85.0f + FMath::Sin(FloatTimer) * 25.0f;
 	SetActorLocation(NewLoc);
 
 	if (GetWorld())

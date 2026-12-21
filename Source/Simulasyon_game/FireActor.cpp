@@ -5,16 +5,23 @@
 #include "FireMissionManager.h"
 #include "FirefighterCharacter.h"
 #include "FlammableComponent.h"
+#include "FireExtinguisher.h"
 #include "FireAudioHelper.h"
 #include "EngineUtils.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
@@ -54,10 +61,35 @@ AFireActor::AFireActor()
 	SparksNiagaraComponent->SetupAttachment(RootComponent);
 	SparksNiagaraComponent->bAutoActivate = true;
 
-	// 3. Tavanda biriken hacimli duman Niagara bileşeni
+	// 3. Tavanda biriken siyah sprite dumanı kaldırıldı (devre dışı)
 	SmokeNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("SmokeNiagaraComponent"));
 	SmokeNiagaraComponent->SetupAttachment(RootComponent);
-	SmokeNiagaraComponent->bAutoActivate = true;
+	SmokeNiagaraComponent->bAutoActivate = false;
+	SmokeNiagaraComponent->SetVisibility(false);
+
+	// 4. Su sıcak aleve değince yükselen beyaz sıcak buhar patlaması (Steam Conversion)
+	SteamNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("SteamNiagaraComponent"));
+	SteamNiagaraComponent->SetupAttachment(RootComponent);
+	SteamNiagaraComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 35.0f));
+	SteamNiagaraComponent->SetRelativeScale3D(FVector(1.35f));
+	SteamNiagaraComponent->bAutoActivate = false;
+
+	// 5. Köz / soğutma (Smoldering) evresi kor ve ince duman
+	SmolderNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("SmolderNiagaraComponent"));
+	SmolderNiagaraComponent->SetupAttachment(RootComponent);
+	SmolderNiagaraComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 12.0f));
+	SmolderNiagaraComponent->SetRelativeScale3D(FVector(0.65f));
+	SmolderNiagaraComponent->bAutoActivate = false;
+
+	// 6. Zemin yanık izi decali kaldırıldı (odadaki siyah kare görünümünü önlemek için devre dışı)
+	ScorchEmberDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("ScorchEmberDecal"));
+	ScorchEmberDecal->SetupAttachment(RootComponent);
+	ScorchEmberDecal->SetRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
+	ScorchEmberDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+	ScorchEmberDecal->DecalSize = FVector(65.0f, 145.0f, 145.0f);
+	ScorchEmberDecal->SetFadeScreenSize(0.001f);
+	ScorchEmberDecal->SetVisibility(false);
+	ScorchEmberDecal->SetHiddenInGame(true);
 
 	// Dinamik alev ışığı (Fiziksel Candelas, gerçekçi gölge, sıcak turuncu-altın duvar aydınlatması)
 	FireLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FireLight"));
@@ -163,20 +195,15 @@ void AFireActor::InitializeNiagaraSystems()
 		}
 	}
 
-	// İkincil akışkan duman/alev katmanı (Niagara Fluids Navier-Stokes 2D Gas)
+	// İkincil alev katmanı: siyah duman üreten Grid2D_Gas_SmokeFire yerine temiz alev varlığı kullanılır
 	if (!FarLODFlameAsset)
 	{
-		FarLODFlameAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/NiagaraFluids/Templates/Gas/2D/Systems/Grid2D_Gas_SmokeFire.Grid2D_Gas_SmokeFire"));
+		FarLODFlameAsset = FlameNiagaraAsset;
 	}
 
 	if (!SparksNiagaraAsset)
 	{
 		SparksNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Sparks.NS_Fire_Sparks"));
-	}
-
-	if (!SmokeNiagaraAsset)
-	{
-		SmokeNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_CeilingSmoke.NS_Fire_CeilingSmoke"));
 	}
 
 	if (FireNiagaraComponent && FlameNiagaraAsset)
@@ -199,10 +226,61 @@ void AFireActor::InitializeNiagaraSystems()
 		SparksNiagaraComponent->Activate(true);
 	}
 
-	if (SmokeNiagaraComponent && SmokeNiagaraAsset)
+	if (SmokeNiagaraComponent)
 	{
-		SmokeNiagaraComponent->SetAsset(SmokeNiagaraAsset);
-		SmokeNiagaraComponent->Activate(true);
+		SmokeNiagaraComponent->DeactivateImmediate();
+		SmokeNiagaraComponent->SetAsset(nullptr);
+		SmokeNiagaraComponent->SetVisibility(false);
+		SmokeNiagaraComponent->SetHiddenInGame(true);
+	}
+
+	// Buhar, köz dumanı ve kalıcı 2D gaz dumanı (Backdraft Grid2D) parçacıkları kaldırıldı
+	if (SteamNiagaraComponent)
+	{
+		SteamNiagaraComponent->DeactivateImmediate();
+		SteamNiagaraComponent->SetAsset(nullptr);
+		SteamNiagaraComponent->SetVisibility(false);
+		SteamNiagaraComponent->SetHiddenInGame(true);
+	}
+	BackdraftNiagaraAsset = nullptr;
+	if (SmolderNiagaraComponent)
+	{
+		SmolderNiagaraComponent->DeactivateImmediate();
+		SmolderNiagaraComponent->SetAsset(nullptr);
+		SmolderNiagaraComponent->SetVisibility(false);
+		SmolderNiagaraComponent->SetHiddenInGame(true);
+	}
+
+	// Kapalı iç mekan odası otomatik algılama: yakınında kapalı bir kapı varsa Backdraft oksijen dinamiğini etkinleştir
+	if (!bIsEnclosedRoom && GetWorld() && DetectedCeilingOffset < 420.0f)
+	{
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			AActor* Candidate = *It;
+			if (!Candidate || Candidate->IsHidden()) continue;
+#if WITH_EDITOR
+			const FString Lbl = Candidate->GetActorLabel();
+#else
+			const FString Lbl = Candidate->GetName();
+#endif
+			if (Lbl.Contains(TEXT("Door"), ESearchCase::IgnoreCase) && !Lbl.Contains(TEXT("Doorway"), ESearchCase::IgnoreCase))
+			{
+				if (FVector::Dist(Candidate->GetActorLocation(), GetActorLocation()) < 580.0f)
+				{
+					bIsEnclosedRoom = true;
+					RoomOxygenLevel = FMath::Min(RoomOxygenLevel, 46.0f);
+					break;
+				}
+			}
+		}
+	}
+
+	if (ScorchEmberDecal)
+	{
+		ScorchEmberDecal->SetDecalMaterial(nullptr);
+		ScorchEmberDecal->SetVisibility(false);
+		ScorchEmberDecal->SetHiddenInGame(true);
+		ScorchDecalDynMat = nullptr;
 	}
 
 	if (FireLight)
@@ -249,6 +327,7 @@ void AFireActor::Tick(float DeltaTime)
 	const float DistToPlayer = PlayerPawn ? FVector::Dist(PlayerPawn->GetActorLocation(), GetActorLocation()) : 100000.0f;
 
 	UpdateDynamicAudio(DeltaTime, DistToPlayer);
+	UpdateScorchAndSmolder(DeltaTime, DistToPlayer);
 
 	if (FireState == EFireState::Active || FireState == EFireState::Extinguishing)
 	{
@@ -265,6 +344,9 @@ void AFireActor::Tick(float DeltaTime)
 
 		// Evre ve yakıt gelişimi
 		UpdateFireStageAndFuel(DeltaTime);
+
+		// Aktif yanarken kor/köz sıcaklığını besle
+		EmberHeatCelsius = FMath::Lerp(EmberHeatCelsius, FMath::Clamp(TemperatureCelsius * 0.45f, 160.0f, 320.0f), DeltaTime * 0.6f);
 
 		// Yakındaki yanıcı mobilyalara ısı aktarımı (saniyede 4 kez)
 		if (bCanSpread && FireState == EFireState::Active && FireStage != EFireStage::Decay)
@@ -285,19 +367,25 @@ void AFireActor::Tick(float DeltaTime)
 	{
 		DrawOptionalDebugVisuals(DeltaTime, DistToPlayer);
 	}
-	else if (GetWorld() && DistToPlayer < 350.0f)
+	else if (GetWorld() && DistToPlayer < 380.0f)
 	{
 		// Sadece oyuncu yaklaştığında minimal evre ve şiddet bilgisi
 		if (FireState == EFireState::Active || FireState == EFireState::Extinguishing)
 		{
 			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 115.0f),
-				FString::Printf(TEXT("🔥 %s | %%%.0f | %.0f°C"), *GetStageDisplayName(), CurrentIntensity, TemperatureCelsius),
+				FString::Printf(TEXT("[YANGIN] %s | %%%.0f | %.0f C"), *GetStageDisplayName(), CurrentIntensity, TemperatureCelsius),
 				nullptr, FColor::Orange, 0.05f, false, 0.8f);
+		}
+		else if (FireState == EFireState::Smoldering)
+		{
+			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 75.0f),
+				FString::Printf(TEXT("[KOZ SOGUTMA] %.0f C (Su/Kopuk sik!)"), EmberHeatCelsius),
+				nullptr, FColor(255, 130, 35), 0.05f, false, 0.85f);
 		}
 		else if (FireState == EFireState::Extinguished)
 		{
 			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 35.0f),
-				TEXT("✅ Söndürüldü"), nullptr, FColor(60, 240, 120), 0.05f, false, 0.75f);
+				TEXT("[OK] Sonduruldu & Sogutuldu"), nullptr, FColor(60, 240, 120), 0.05f, false, 0.75f);
 		}
 	}
 }
@@ -338,23 +426,25 @@ void AFireActor::UpdateFireStageAndFuel(float DeltaTime)
 	}
 
 	// Evreye göre şiddet değişimi (sadece aktif yanarken, söndürme altında değilken)
+	VentilationOxygenBoost = FMath::FInterpTo(VentilationOxygenBoost, 1.0f, DeltaTime, 0.045f);
 	if (FireState == EFireState::Active)
 	{
+		const float EffGrowth = BurnGrowthRate * VentilationOxygenBoost;
 		switch (FireStage)
 		{
 		case EFireStage::Incipient:
 			// Başlangıç evresinde yavaş ve istikrarlı büyüme
-			CurrentIntensity = FMath::Min(MaxIntensity, CurrentIntensity + (BurnGrowthRate * 0.65f * DeltaTime));
+			CurrentIntensity = FMath::Min(MaxIntensity, CurrentIntensity + (EffGrowth * 0.65f * DeltaTime));
 			break;
 
 		case EFireStage::Growth:
 			// Yayılma evresinde hızlanan büyüme
-			CurrentIntensity = FMath::Min(MaxIntensity, CurrentIntensity + (BurnGrowthRate * 1.15f * DeltaTime));
+			CurrentIntensity = FMath::Min(MaxIntensity, CurrentIntensity + (EffGrowth * 1.15f * DeltaTime));
 			break;
 
 		case EFireStage::FullyDeveloped:
 			// Tam gelişmiş evrede maksimuma yakın sabit güçlü yanma
-			CurrentIntensity = FMath::Min(MaxIntensity, CurrentIntensity + (BurnGrowthRate * 0.35f * DeltaTime));
+			CurrentIntensity = FMath::Min(MaxIntensity, CurrentIntensity + (EffGrowth * 0.35f * DeltaTime));
 			break;
 
 		case EFireStage::Decay:
@@ -366,6 +456,12 @@ void AFireActor::UpdateFireStageAndFuel(float DeltaTime)
 				return;
 			}
 			break;
+		}
+
+		// Kapalı odada oksijen tüketimi -> Düşük oksijen + ani kapı kırılması Backdraft tetikler
+		if (bIsEnclosedRoom && !bGasCooledSafely)
+		{
+			RoomOxygenLevel = FMath::Max(16.0f, RoomOxygenLevel - (1.85f * FMath::Max(0.35f, Ratio) * DeltaTime));
 		}
 	}
 
@@ -637,13 +733,34 @@ void AFireActor::UpdateNiagaraParameters(float DistToPlayer)
 
 	if (SmokeNiagaraComponent)
 	{
-		SmokeNiagaraComponent->SetVisibility(!bCulled);
-		if (!bCulled)
+		SmokeNiagaraComponent->DeactivateImmediate();
+		SmokeNiagaraComponent->SetVisibility(false);
+		SmokeNiagaraComponent->SetHiddenInGame(true);
+	}
+}
+
+void AFireActor::CoolHotGasesWithFog(float DeltaTime)
+{
+	if (FireState == EFireState::Extinguished)
+	{
+		return;
+	}
+
+	const bool bHadRisk = HasBackdraftRisk();
+	TemperatureCelsius = FMath::Max(120.0f, TemperatureCelsius - 175.0f * DeltaTime);
+	RoomOxygenLevel = FMath::Min(100.0f, RoomOxygenLevel + 28.0f * DeltaTime);
+	TriggerSteamBurst(0.55f);
+
+	if (bIsEnclosedRoom && RoomOxygenLevel > BackdraftOxygenThreshold + 18.0f)
+	{
+		bGasCooledSafely = true;
+		if (bHadRisk && GetWorld())
 		{
-			SmokeNiagaraComponent->SetVariableFloat(TEXT("SmokeDensity"), SmokeDensity);
-			SmokeNiagaraComponent->SetVariableFloat(TEXT("CeilingHeight"), DetectedCeilingOffset);
-			SmokeNiagaraComponent->SetRelativeLocation(FVector(0.0f, 0.0f, DetectedCeilingOffset * 0.78f));
-			SmokeNiagaraComponent->SetRelativeScale3D(FVector(FMath::Lerp(0.7f, 2.2f, SmokeDensity), FMath::Lerp(0.7f, 2.2f, SmokeDensity), FMath::Lerp(0.5f, 1.3f, SmokeDensity)));
+			for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
+			{
+				It->ShowHUDWarning(TEXT("❄️ GAZ SOĞUTMA BAŞARILI! Sis perdesi oda gazlarını soğuttu — Backdraft riski giderildi!"), 4.0f, FLinearColor(0.22f, 0.85f, 1.0f, 1.0f));
+				break;
+			}
 		}
 	}
 }
@@ -656,15 +773,51 @@ void AFireActor::TriggerBackdraft()
 	}
 
 	bIsEnclosedRoom = false;
+	bGasCooledSafely = true;
 	RoomOxygenLevel = 100.0f;
 	CurrentIntensity = MaxIntensity;
-	TemperatureCelsius = PeakTemperatureCelsius * 1.15f;
+	TemperatureCelsius = PeakTemperatureCelsius * 1.18f;
 	SetFireStage(EFireStage::FullyDeveloped);
 
 	if (GetWorld())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireWhooshSound(), GetActorLocation(), 1.35f, 0.9f);
-		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetGasExplosionSound(), GetActorLocation(), 0.85f, 1.1f);
+		// 1. Kısa kıvılcım ve ışık parlaması (kalıcı siyah Grid2D duman karesi spawn edilmez)
+		if (SparksNiagaraComponent)
+		{
+			SparksNiagaraComponent->Activate(true);
+		}
+		if (FireLight)
+		{
+			FireLight->SetIntensity(MaxLightIntensity * 3.8f);
+			FireLight->SetLightColor(FLinearColor(1.0f, 0.72f, 0.25f));
+		}
+
+		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireWhooshSound(), GetActorLocation(), 1.45f, 0.88f);
+		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetGasExplosionSound(), GetActorLocation(), 1.05f, 1.05f);
+
+		// 2. Yakındaki itfaiyeciye şok dalgası geri itmesi ve yanık hasarı (Sis Perdesi %65, Eğilme %40 korur!)
+		if (AFirefighterCharacter* FF = Cast<AFirefighterCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0)))
+		{
+			const float Dist = FVector::Dist(FF->GetActorLocation(), GetActorLocation());
+			if (Dist < 680.0f)
+			{
+				const float Prox = FMath::Clamp(1.0f - (Dist / 680.0f), 0.15f, 1.0f);
+				const float FogShield = (FF->EquippedExtinguisher) ? FF->EquippedExtinguisher->GetFogHeatShieldProtection() : 0.0f;
+				const float CrouchMult = FF->bIsCrouchingLow ? 0.60f : 1.0f;
+				const float Damage = 34.0f * Prox * (1.0f - FogShield) * CrouchMult;
+				FF->Health = FMath::Max(5.0f, FF->Health - Damage);
+				FF->BodyTemperature = FMath::Min(95.0f, FF->BodyTemperature + 22.0f * Prox * (1.0f - FogShield));
+
+				const FVector KnockDir = (FF->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+				FF->LaunchCharacter(KnockDir * (680.0f * Prox) + FVector(0.0f, 0.0f, 180.0f * Prox), true, false);
+			}
+		}
+
+		for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
+		{
+			It->ShowHUDWarning(TEXT("💥 BACKDRAFT PATLAMASI! Kapalı sıcak kapıyı soğutmadan kırdınız!"), 5.0f, FLinearColor(1.0f, 0.20f, 0.05f, 1.0f));
+			break;
+		}
 	}
 
 	OnDangerousReaction.Broadcast(this, TEXT("💥 BACKDRAFT! Kapalı odaya ani oksijen girişiyle alev patlaması oluştu!"));
@@ -725,6 +878,48 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 		return false;
 	}
 
+	// KÖZ / SOĞUTMA (SMOLDERING OVERHAUL) EVRESİNDEYSE: Su veya Köpük ile kor sıcaklığını güvenli eşiğe düşür!
+	if (FireState == EFireState::Smoldering)
+	{
+		TimeSinceExtinguishHit = 0.0f;
+		const float CoolRate = (AgentType == EExtinguisherAgentType::Foam) ? 260.0f
+			: ((AgentType == EExtinguisherAgentType::DryChemicalPowder) ? 210.0f : 145.0f);
+		EmberHeatCelsius = FMath::Max(22.0f, EmberHeatCelsius - CoolRate * DeltaTime);
+		TemperatureCelsius = EmberHeatCelsius;
+
+		if (AgentType == EExtinguisherAgentType::Water)
+		{
+			TriggerSteamBurst(0.65f);
+		}
+		if (SizzleAudio && !SizzleAudio->IsPlaying())
+		{
+			SizzleAudio->SetVolumeMultiplier(UFireAudioHelper::GetEffectiveVolume() * 0.85f);
+			SizzleAudio->Play();
+		}
+
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(3, 0.2f, FColor(255, 190, 75),
+				FString::Printf(TEXT("💨 [KÖZ SOĞUTMA / OVERHAUL] Sıcaklık: %.0f°C → Hedef: <%.0f°C (%%%0.f)"),
+					EmberHeatCelsius, SafeCoolTemperatureCelsius, GetEmberCoolRatio() * 100.0f));
+		}
+
+		if (EmberHeatCelsius <= SafeCoolTemperatureCelsius)
+		{
+			if (GetWorld())
+			{
+				for (TActorIterator<AFireMissionManager> MIt(GetWorld()); MIt; ++MIt)
+				{
+					MIt->OverhaulsCompletedCount++;
+					break;
+				}
+			}
+			ExtinguishCompletely();
+			return true;
+		}
+		return false;
+	}
+
 	// Sahnedeki MissionManager üzerinden elektrik ve gaz kesme durumlarını oku
 	AFireMissionManager* MissionMgr = nullptr;
 	bool bElectricCut = true;
@@ -750,15 +945,17 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 		CurrentIntensity = FMath::Clamp(CurrentIntensity + Eval.FlareUpIntensityPerSec * DeltaTime, 0.0f, MaxIntensity);
 		TemperatureCelsius = FMath::Min(PeakTemperatureCelsius * 1.25f, TemperatureCelsius + 90.0f * DeltaTime);
 
-		// Görsel sıçrama patlaması
-		if (GetWorld())
+		// Görsel sıçrama patlaması (Niagara alev + kıvılcım + ani ışık parlaması; debug küre yok!)
+		if (SparksNiagaraComponent)
 		{
-			for (int32 i = 0; i < 4; ++i)
-			{
-				const FVector SplashPos = GetActorLocation() + FVector(FMath::FRandRange(-110.0f, 110.0f), FMath::FRandRange(-110.0f, 110.0f), FMath::FRandRange(30.0f, 160.0f));
-				DrawDebugSphere(GetWorld(), SplashPos, FMath::FRandRange(18.0f, 38.0f), 6, FColor(255, 95, 10), false, 0.22f, 0, 2.5f);
-			}
+			SparksNiagaraComponent->Activate(true);
 		}
+		if (FireLight)
+		{
+			FireLight->SetIntensity(MaxLightIntensity * 2.1f);
+			FireLight->SetLightColor(FLinearColor(1.0f, 0.55f, 0.12f));
+		}
+		TriggerSteamBurst(1.1f);
 
 		// Sıçrama nedeniyle yangını çevreye yayma olasılığı
 		if (bCanSpread && FMath::FRand() < (Eval.SpreadChancePerSec * DeltaTime))
@@ -787,16 +984,19 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 	// 2. TEHLİKELİ REAKSİYON: ELEKTRİK YANGINI (Enerji kesilmeden Su/Köpük) -> Elektrik Çarpması!
 	if (Eval.ReactionType == EAgentReactionType::Electrocution)
 	{
-		// Oyuncuya elektrik çarpması hasarı uygula
+		// Oyuncuya elektrik çarpması hasarı ve mavi elektrik arkı ışık parlaması uygula
 		if (AFirefighterCharacter* Firefighter = Cast<AFirefighterCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0)))
 		{
 			Firefighter->Health = FMath::Max(0.0f, Firefighter->Health - Eval.ElectrocutionDamagePerSec * DeltaTime);
-			if (GetWorld())
-			{
-				const FVector Mid = (GetActorLocation() + Firefighter->GetActorLocation()) * 0.5f + FVector(FMath::FRandRange(-25.0f, 25.0f), FMath::FRandRange(-25.0f, 25.0f), FMath::FRandRange(20.0f, 80.0f));
-				DrawDebugLine(GetWorld(), GetActorLocation() + FVector(0, 0, 60.0f), Mid, FColor(80, 195, 255), false, 0.12f, 0, 4.0f);
-				DrawDebugLine(GetWorld(), Mid, Firefighter->GetActorLocation() + FVector(0, 0, 40.0f), FColor(200, 240, 255), false, 0.12f, 0, 3.0f);
-			}
+		}
+		if (FireLight)
+		{
+			FireLight->SetLightColor(FLinearColor(0.30f, 0.78f, 1.0f));
+			FireLight->SetIntensity(MaxLightIntensity * 2.4f);
+		}
+		if (SparksNiagaraComponent)
+		{
+			SparksNiagaraComponent->Activate(true);
 		}
 
 		if (WrongAgentFeedbackCooldown <= 0.0f)
@@ -859,6 +1059,17 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 	const float DamageToFire = (ExtinguishPower * Effectiveness / FMath::Max(0.1f, ExtinguishResistance)) * DeltaTime;
 	CurrentIntensity = FMath::Clamp(CurrentIntensity - DamageToFire, 0.0f, MaxIntensity);
 
+	// Su sıcak aleve çarptığında beyaz sıcak buhar patlaması (Steam Conversion) oluştur!
+	if (AgentType == EExtinguisherAgentType::Water && TemperatureCelsius > 180.0f)
+	{
+		TriggerSteamBurst(FMath::Clamp(GetIntensityRatio() * 1.15f, 0.45f, 1.0f));
+	}
+	else if (AgentType == EExtinguisherAgentType::Foam)
+	{
+		// AFFF köpük yüzeyi boğduğu için köz ısısını da hızla düşürür
+		EmberHeatCelsius = FMath::Max(50.0f, EmberHeatCelsius - 95.0f * DeltaTime);
+	}
+
 	// Söndürme köpüğü/suyu temas ettiğinde buharlaşma cızırtısı
 	if (SizzleAudio && !SizzleAudio->IsPlaying())
 	{
@@ -880,6 +1091,19 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 
 	if (CurrentIntensity <= 0.0f)
 	{
+		// Su ile söndürülen yüksek sıcaklıktaki yangınlarda köz/soğutma (Overhaul) evresi!
+		const bool bNeedsOverhaul = bEnableSmolderingOverhaul
+			&& (AgentType == EExtinguisherAgentType::Water)
+			&& (FireClass == EFireClass::ClassA_Solid || FireClass == EFireClass::ClassD_MetalChemical)
+			&& (EmberHeatCelsius > SafeCoolTemperatureCelsius + 30.0f)
+			&& (CurrentFuel > 12.0f);
+
+		if (bNeedsOverhaul)
+		{
+			EnterSmolderingState();
+			return false;
+		}
+
 		ExtinguishCompletely();
 		return true;
 	}
@@ -904,7 +1128,8 @@ void AFireActor::Ignite()
 	}
 	if (SmokeNiagaraComponent)
 	{
-		SmokeNiagaraComponent->Activate(true);
+		SmokeNiagaraComponent->Deactivate();
+		SmokeNiagaraComponent->SetVisibility(false);
 	}
 
 	if (FireLight)
@@ -939,6 +1164,7 @@ void AFireActor::ExtinguishCompletely()
 	FireState = EFireState::Extinguished;
 	CurrentIntensity = 0.0f;
 	TemperatureCelsius = 22.0f;
+	EmberHeatCelsius = 22.0f;
 
 	GetWorldTimerManager().ClearTimer(SpreadTimerHandle);
 
@@ -957,6 +1183,14 @@ void AFireActor::ExtinguishCompletely()
 	if (SmokeNiagaraComponent)
 	{
 		SmokeNiagaraComponent->Deactivate();
+	}
+	if (SmolderNiagaraComponent)
+	{
+		SmolderNiagaraComponent->Deactivate();
+	}
+	if (ScorchDecalDynMat)
+	{
+		ScorchDecalDynMat->SetScalarParameterValue(TEXT("EmberGlow"), 0.0f);
 	}
 
 	if (FireLight)
@@ -1075,20 +1309,210 @@ void AFireActor::DrawOptionalDebugVisuals(float DeltaTime, float DistToPlayer)
 				const FVector SparkPos = GetActorLocation() + FVector(FMath::FRandRange(-FlameRadius, FlameRadius), FMath::FRandRange(-FlameRadius, FlameRadius), FlameHeight + FMath::FRandRange(15.0f, 60.0f));
 				DrawDebugPoint(GetWorld(), SparkPos, 7.0f, FColor(255, 210, 40), false, 0.05f);
 			}
+		}
+	}
+}
 
-			SmokeTimer += DeltaTime * 2.2f;
-			const int32 NumPuffs = FMath::Clamp(FMath::CeilToInt(3.0f * Ratio), 1, 3);
-			for (int32 p = 0; p < NumPuffs; ++p)
+float AFireActor::GetEmberCoolRatio() const
+{
+	if (FireState == EFireState::Extinguished)
+	{
+		return 1.0f;
+	}
+	const float Span = FMath::Max(1.0f, ReignitionThresholdCelsius - SafeCoolTemperatureCelsius);
+	return FMath::Clamp(1.0f - ((EmberHeatCelsius - SafeCoolTemperatureCelsius) / Span), 0.0f, 1.0f);
+}
+
+void AFireActor::TriggerSteamBurst(float Strength)
+{
+	SteamVisibilityIntensity = FMath::Clamp(FMath::Max(SteamVisibilityIntensity, Strength), 0.0f, 1.0f);
+	SteamActiveTimer = FMath::Max(SteamActiveTimer, 0.65f);
+}
+
+void AFireActor::EnterSmolderingState()
+{
+	if (FireState == EFireState::Smoldering || FireState == EFireState::Extinguished)
+	{
+		return;
+	}
+
+	FireState = EFireState::Smoldering;
+	CurrentIntensity = 0.0f;
+	EmberHeatCelsius = FMath::Clamp(EmberHeatCelsius, SafeCoolTemperatureCelsius + 95.0f, 260.0f);
+	TemperatureCelsius = EmberHeatCelsius;
+	TimeSinceExtinguishHit = 0.0f;
+
+	GetWorldTimerManager().ClearTimer(SpreadTimerHandle);
+
+	// Ana alevler ve yüksek uğultu kapanır; sıcak köz ve ince duman kalır
+	if (FireNiagaraComponent)
+	{
+		FireNiagaraComponent->Deactivate();
+	}
+	if (SecondaryFlameNiagaraComponent)
+	{
+		SecondaryFlameNiagaraComponent->Deactivate();
+	}
+	if (SparksNiagaraComponent)
+	{
+		SparksNiagaraComponent->Deactivate();
+	}
+	if (SmokeNiagaraComponent)
+	{
+		SmokeNiagaraComponent->DeactivateImmediate();
+		SmokeNiagaraComponent->SetVisibility(false);
+	}
+	if (SmolderNiagaraComponent)
+	{
+		SmolderNiagaraComponent->DeactivateImmediate();
+		SmolderNiagaraComponent->SetVisibility(false);
+	}
+	if (FireAudio)
+	{
+		FireAudio->Stop();
+	}
+	TriggerSteamBurst(0.95f);
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(4, 4.0f, FColor(255, 165, 40),
+			TEXT("🟠 [KÖZ / SOĞUTMA GEREKLİ] Alev bastırıldı ama kor hâlâ sıcak! Yeniden tutuşmaması için 1-2 sn soğutma suyu/köpük sıkın!"));
+	}
+}
+
+void AFireActor::ReigniteFromEmbers()
+{
+	bWasReignited = true;
+	FireState = EFireState::Active;
+	CurrentIntensity = FMath::Max(32.0f, GrowthStageThreshold * 0.95f);
+	TemperatureCelsius = 420.0f;
+	SetFireStage(EFireStage::Growth);
+
+	if (SmolderNiagaraComponent)
+	{
+		SmolderNiagaraComponent->Deactivate();
+	}
+	if (FireNiagaraComponent)
+	{
+		FireNiagaraComponent->Activate(true);
+	}
+	if (SecondaryFlameNiagaraComponent)
+	{
+		SecondaryFlameNiagaraComponent->Activate(true);
+	}
+	if (SparksNiagaraComponent)
+	{
+		SparksNiagaraComponent->Activate(true);
+	}
+	if (SmokeNiagaraComponent)
+	{
+		SmokeNiagaraComponent->Deactivate();
+		SmokeNiagaraComponent->SetVisibility(false);
+	}
+	if (FireLight)
+	{
+		FireLight->SetVisibility(true);
+	}
+	if (GetWorld())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireWhooshSound(), GetActorLocation(), 1.25f, 0.95f);
+		for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
+		{
+			It->ReignitionEventsCount++;
+			It->ShowHUDWarning(TEXT("🔥 YENİDEN TUTUŞMA! Soğutulmayan kor tekrar alev aldı — alev söndükten sonra soğutma (overhaul) yapın!"), 4.5f, FLinearColor(1.0f, 0.35f, 0.08f, 1.0f));
+			break;
+		}
+	}
+
+	if (bCanSpread && SpreadInterval > 0.0f && !GetWorldTimerManager().IsTimerActive(SpreadTimerHandle))
+	{
+		GetWorldTimerManager().SetTimer(SpreadTimerHandle, this, &AFireActor::AttemptSpreadFire, SpreadInterval, true);
+	}
+	UpdateVisualsAndSound();
+}
+
+void AFireActor::UpdateScorchAndSmolder(float DeltaTime, float DistToPlayer)
+{
+	// 1. Sıcak buhar bulutu sönümleme
+	if (SteamActiveTimer > 0.0f)
+	{
+		SteamActiveTimer -= DeltaTime;
+		if (SteamActiveTimer <= 0.0f && SteamNiagaraComponent && SteamNiagaraComponent->IsActive())
+		{
+			SteamNiagaraComponent->Deactivate();
+		}
+	}
+	SteamVisibilityIntensity = FMath::Max(0.0f, SteamVisibilityIntensity - DeltaTime * 0.75f);
+
+	// 2. Yanık & kor decal parlamasını sıcaklığa göre güncelle
+	if (ScorchDecalDynMat)
+	{
+		float TargetGlow = 0.0f;
+		if (FireState == EFireState::Active || FireState == EFireState::Extinguishing)
+		{
+			TargetGlow = FMath::Lerp(2.0f, 8.5f, GetIntensityRatio());
+		}
+		else if (FireState == EFireState::Smoldering)
+		{
+			const float Pulse = 0.72f + 0.28f * FMath::Sin(FlickerTime * 3.2f);
+			const float HeatAlpha = FMath::Clamp((EmberHeatCelsius - SafeCoolTemperatureCelsius) / FMath::Max(1.0f, ReignitionThresholdCelsius - SafeCoolTemperatureCelsius), 0.0f, 1.0f);
+			TargetGlow = FMath::Lerp(0.8f, 7.2f, HeatAlpha) * Pulse;
+		}
+		ScorchDecalDynMat->SetScalarParameterValue(TEXT("EmberGlow"), TargetGlow);
+	}
+
+	// 3. Köz (Smoldering) evresi dinamiği: Soğutulmazsa kor tekrar ısınır ve yeniden tutuşur!
+	if (FireState == EFireState::Smoldering)
+	{
+		FlickerTime += DeltaTime * 4.5f;
+		TimeSinceExtinguishHit += DeltaTime;
+
+		if (TimeSinceExtinguishHit > 0.4f && SizzleAudio && SizzleAudio->IsPlaying())
+		{
+			SizzleAudio->Stop();
+		}
+
+		// Hafif sıcak kırmızı kor ışığı titremesi
+		if (FireLight)
+		{
+			const float HeatAlpha = FMath::Clamp((EmberHeatCelsius - SafeCoolTemperatureCelsius) / FMath::Max(1.0f, ReignitionThresholdCelsius - SafeCoolTemperatureCelsius), 0.0f, 1.0f);
+			const float Pulse = 0.80f + 0.20f * FMath::Sin(FlickerTime * 2.7f);
+			FireLight->SetVisibility(DistToPlayer < LODCullDistance);
+			FireLight->SetLightColor(FLinearColor(1.0f, 0.22f, 0.03f));
+			FireLight->SetIntensity(FMath::Lerp(2.5f, 16.0f, HeatAlpha) * Pulse);
+			FireLight->SetAttenuationRadius(280.0f);
+		}
+
+		// Hafif köz çıtırtısı
+		if (CrackleAudio && DistToPlayer < AudioHearingRadius * 0.5f)
+		{
+			CrackleAudio->SetVolumeMultiplier(0.28f * UFireAudioHelper::GetEffectiveVolume());
+			if (!CrackleAudio->IsPlaying())
 			{
-				const float TimeOffset = (float)p * 0.65f;
-				const float Phase = FMath::Fmod(SmokeTimer + TimeOffset, 1.8f) / 1.8f;
-				const float PuffZ = FlameHeight + (Phase * 75.0f * Ratio) + 10.0f;
-				const float PuffRadius = (16.0f + (Phase * 20.0f)) * Ratio;
-				const float DriftX = FMath::Sin(SmokeTimer * 1.2f + (float)p) * 8.0f * Ratio;
-				const float DriftY = FMath::Cos(SmokeTimer * 1.2f + (float)p) * 8.0f * Ratio;
-				const FVector PuffLoc = GetActorLocation() + FVector(DriftX, DriftY, PuffZ);
+				CrackleAudio->Play();
+			}
+		}
 
-				DrawDebugSphere(GetWorld(), PuffLoc, PuffRadius, 8, FColor(45, 45, 50), false, 0.05f, 0, 1.4f);
+		// Oyuncu 4.5 saniyedir soğutma yapmadıysa ve yakıt kaldıysa kor tekrar alevlenmeye başlar!
+		if (TimeSinceExtinguishHit > 4.5f)
+		{
+			if (CurrentFuel > 8.0f)
+			{
+				EmberHeatCelsius += 14.0f * DeltaTime;
+				TemperatureCelsius = EmberHeatCelsius;
+				if (EmberHeatCelsius >= ReignitionThresholdCelsius)
+				{
+					ReigniteFromEmbers();
+				}
+			}
+			else
+			{
+				// Yakıt bittiyse kendiliğinden soğur
+				EmberHeatCelsius -= 18.0f * DeltaTime;
+				if (EmberHeatCelsius <= SafeCoolTemperatureCelsius)
+				{
+					ExtinguishCompletely();
+				}
 			}
 		}
 	}

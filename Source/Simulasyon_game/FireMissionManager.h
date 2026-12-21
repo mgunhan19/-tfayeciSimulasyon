@@ -16,6 +16,8 @@ class ACivilianVictim;
 class AElectricPanelActor;
 class AGasValveActor;
 class AEmergencyMedKitActor;
+class ABreachDoorActor;
+class APriorityGuidanceBeacon;
 class UExponentialHeightFogComponent;
 class APostProcessVolume;
 
@@ -104,6 +106,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Stats")
 	bool bMedKitDelivered = false;
 
+	/** Apartman kilitli giriş kapısı zorlanarak açıldı mı? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Stats")
+	bool bEntryDoorBreached = false;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Actors")
 	AElectricPanelActor* ElectricPanelActor = nullptr;
 
@@ -112,6 +118,12 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Actors")
 	AEmergencyMedKitActor* MedKitActor = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Actors")
+	ABreachDoorActor* EntryBreachDoor = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Guidance")
+	APriorityGuidanceBeacon* GuidanceBeacon = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Stats")
 	EMissionStatus MissionStatus = EMissionStatus::InProgress;
@@ -148,6 +160,51 @@ public:
 	/** Yapısal çatırdama sesi aralığı (sn - Tam gelişmiş yangın varken) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mission|Atmosphere", meta = (ClampMin = "4.0", ClampMax = "40.0"))
 	float StructuralCreakInterval = 14.0f;
+
+	/** Bina yapısal bütünlüğü (%100 -> %0; tam gelişmiş iç mekan yangınında düşer, eşiklerde tavan kirişi çöker) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Atmosphere")
+	float StructuralIntegrityPercent = 100.0f;
+
+	/** Taktik havalandırma için kırılan pencere sayısı */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Atmosphere")
+	int32 BrokenWindowsCount = 0;
+
+	/** Havalandırmanın duman tahliye katkısı (0.0 - 0.55) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Atmosphere")
+	float VentilationSmokeReduction = 0.0f;
+
+	/** Pencere kırıldığında taktik havalandırmayı kaydet (dumanı azaltır, aktif alev varsa taze oksijenle besler!) */
+	UFUNCTION(BlueprintCallable, Category = "Mission|Atmosphere")
+	void RegisterVentilationOpening(const FVector& WindowLocation);
+
+	// ----------------- AŞAMA 6: HAZMAT / BLEVE & 112 OLAY SONRASI RAPOR (AAR) TELEMETRİSİ -----------------
+	/** Kimyasal fabrika / depo varil basıncı ve BLEVE patlama riski (%0 - %100) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|HAZMAT")
+	float BLEVEPressurePercent = 0.0f;
+
+	/** Olay yerine varış süresi (sn - ihbardan olay yerine varışa kadar) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|AAR")
+	float ArrivalTimeSeconds = 0.0f;
+
+	/** Operasyon boyunca harcanan toplam su miktarı (Litre) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|AAR")
+	float TotalWaterUsedLiters = 0.0f;
+
+	/** Operasyon boyunca harcanan toplam AFFF köpük miktarı (Litre) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|AAR")
+	float TotalFoamUsedLiters = 0.0f;
+
+	/** Başarıyla soğutulan köz (Overhaul) sayısı */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|AAR")
+	int32 OverhaulsCompletedCount = 0;
+
+	/** Soğutulmadığı için yeniden tutuşma (Re-ignition) sayısı */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|AAR")
+	int32 ReignitionEventsCount = 0;
+
+	/** Gerçekleşen BLEVE patlaması sayısı */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|AAR")
+	int32 BLEVEExplosionsCount = 0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Stats")
 	float ElapsedTime = 0.0f;
@@ -263,6 +320,18 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Guidance")
 	bool bHasPriorityTargetLocation = false;
 
+	/** Aktif yönlendirme işaretçisinin kısa eylem etiketi (HUD ok/işaretçi üstünde görünür) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Guidance")
+	FString ActiveWaypointLabel;
+
+	/** Aktif yönlendirme işaretçisi ve 3D ışık sütununun vurgu rengi */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Guidance")
+	FLinearColor ActiveGuidanceColor = FLinearColor(1.0f, 0.82f, 0.15f, 1.0f);
+
+	/** HUD üst bandı için mevcut adım numarası (1 tabanlı) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Guidance")
+	int32 ActivePriorityStepNumber = 1;
+
 	/** Skorlama istatistikleri */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Score")
 	int32 SequenceViolationCount = 0;
@@ -373,6 +442,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mission|Handlers")
 	void HandleMedKitDelivered();
 
+	UFUNCTION(BlueprintCallable, Category = "Mission|Handlers")
+	void HandleEntryDoorBreached();
+
 	UFUNCTION(BlueprintPure, Category = "Mission|Stats")
 	float GetExtinguishPercentage() const
 	{
@@ -406,9 +478,13 @@ private:
 	void ApplyBalancedLightingAndExposure();
 	void UpdateDynamicSmoke(float DeltaTime);
 	void UpdateStructuralCreaks(float DeltaTime);
+	void UpdateChemicalBLEVE(float DeltaTime);
 	void UpdatePriorityAndGuidance(float DeltaTime);
+	void SetupApartmentBreachDoor();
+	void EnsureGuidanceBeaconSpawned();
 	bool IsPriorityStepSatisfied(uint8 TaskTypeRaw) const;
 	bool ResolvePriorityTargetLocation(uint8 TaskTypeRaw, FVector& OutLoc) const;
+	bool ResolveActiveGuidanceTarget(uint8 TaskTypeRaw, FVector& OutLoc, FString& OutLabel, FLinearColor& OutColor) const;
 
 	struct FRuntimePriorityEntry
 	{
@@ -429,6 +505,8 @@ private:
 	TArray<FRuntimePriorityEntry> ActivePrioritySteps;
 	bool bPriorityListInitialized = false;
 	float StructuralCreakTimer = 10.0f;
+	int32 CollapseStagesTriggered = 0;
+	float BLEVEValveHissTimer = 0.0f;
 
 	UPROPERTY()
 	UExponentialHeightFogComponent* CachedFogComp = nullptr;

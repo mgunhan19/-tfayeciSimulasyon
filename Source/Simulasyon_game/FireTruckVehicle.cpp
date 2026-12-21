@@ -2,17 +2,27 @@
 
 #include "FireTruckVehicle.h"
 #include "FirefighterCharacter.h"
+#include "FireExtinguisher.h"
 #include "FireAudioHelper.h"
 #include "FireActor.h"
+#include "FireGearLockerActor.h"
+#include "FireMissionManager.h"
 #include "EngineUtils.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/AudioComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
@@ -115,6 +125,31 @@ AFireTruckVehicle::AFireTruckVehicle()
 	SirenLightBlue->Intensity = 0.0f;
 	SirenLightBlue->AttenuationRadius = 800.0f;
 	SirenLightBlue->SetCastShadows(false);
+
+	// 6b. Arka Fren Lambaları & Dizel Egzoz Dumanı (Aşama 4)
+	BrakeLightLeft = CreateDefaultSubobject<UPointLightComponent>(TEXT("BrakeLightLeft"));
+	BrakeLightLeft->SetupAttachment(RootComponent);
+	BrakeLightLeft->SetRelativeLocation(FVector(-325.0f, -88.0f, -20.0f));
+	BrakeLightLeft->SetLightColor(FLinearColor(1.0f, 0.05f, 0.03f));
+	BrakeLightLeft->IntensityUnits = ELightUnits::Candelas;
+	BrakeLightLeft->Intensity = 0.0f;
+	BrakeLightLeft->AttenuationRadius = 420.0f;
+	BrakeLightLeft->SetCastShadows(false);
+
+	BrakeLightRight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BrakeLightRight"));
+	BrakeLightRight->SetupAttachment(RootComponent);
+	BrakeLightRight->SetRelativeLocation(FVector(-325.0f, 88.0f, -20.0f));
+	BrakeLightRight->SetLightColor(FLinearColor(1.0f, 0.05f, 0.03f));
+	BrakeLightRight->IntensityUnits = ELightUnits::Candelas;
+	BrakeLightRight->Intensity = 0.0f;
+	BrakeLightRight->AttenuationRadius = 420.0f;
+	BrakeLightRight->SetCastShadows(false);
+
+	ExhaustSmokeNiagara = CreateDefaultSubobject<UNiagaraComponent>(TEXT("ExhaustSmokeNiagara"));
+	ExhaustSmokeNiagara->SetupAttachment(RootComponent);
+	ExhaustSmokeNiagara->SetRelativeLocation(FVector(-285.0f, -92.0f, -52.0f));
+	ExhaustSmokeNiagara->SetRelativeScale3D(FVector(0.22f));
+	ExhaustSmokeNiagara->bAutoActivate = false;
 
 	// 7. Siren ve Dizel Motor Sesi
 	SirenAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("SirenAudio"));
@@ -304,8 +339,17 @@ void AFireTruckVehicle::BeginPlay()
 		}
 	}
 
-	// 3. Gercekci_itfaye aracının eksik/boş materyal slotlarını PBR renk/emissive ile onar
+	// 3. Gercekci_itfaye aracının eksik/boş materyal slotlarını PBR renk/emissive ile onar + Egzoz & Hidrant görsellerini başlat
 	ApplyRealisticTruckMaterials();
+	InitializeHydrantSupplyVisuals();
+
+	if (ExhaustSmokeNiagara)
+	{
+		ExhaustSmokeNiagara->DeactivateImmediate();
+		ExhaustSmokeNiagara->SetAsset(nullptr);
+		ExhaustSmokeNiagara->SetVisibility(false);
+		ExhaustSmokeNiagara->SetHiddenInGame(true);
+	}
 }
 
 void AFireTruckVehicle::ApplyRealisticTruckMaterials()
@@ -374,6 +418,14 @@ void AFireTruckVehicle::ApplyRealisticTruckMaterials()
 							DMI->SetScalarParameterValue(FName(TEXT("Roughness")), Spec.Roughness);
 							DMI->SetVectorParameterValue(FName(TEXT("EmissiveColor")), Spec.Emissive);
 							Mesh->SetMaterial(i, DMI);
+							if (SlotStr.Contains(TEXT("Stop"), ESearchCase::IgnoreCase))
+							{
+								BrakeLightDMIs.Add(DMI);
+							}
+							else if (SlotStr.Contains(TEXT("Sinyal"), ESearchCase::IgnoreCase))
+							{
+								TurnSignalDMIs.Add(DMI);
+							}
 						}
 					}
 					break;
@@ -507,10 +559,24 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 			}
 		}
 
-		// Anında hissedilen doğrusal hızlanma ve frenleme (Sadece W/S ile)
+		// Tank doluluğuna bağlı ağırlık fiziği: Dolu 2.45 ton su+köpük tankı ivmelenmeyi hafif azaltır, fren mesafesini uzatır!
+		const float LoadFactor = GetTankLoadFactor();
+		const float WeightAccelScale = FMath::Lerp(1.06f, 0.84f, LoadFactor);
+		const float WeightBrakeScale = FMath::Lerp(1.08f, 0.72f, LoadFactor);
+
+		bIsBraking = (CurrentSpeed > 35.0f && ThrottleInput < -0.1f) || (CurrentSpeed < -35.0f && ThrottleInput > 0.1f);
 		const float TargetSpeed = (ThrottleInput > 0.0f) ? MaxForwardSpeed : ((ThrottleInput < 0.0f) ? MaxReverseSpeed : 0.0f);
-		const float AccelRate = (ThrottleInput != 0.0f) ? AccelerationRate : DecelerationRate;
+		const float AccelRate = bIsBraking
+			? (AccelerationRate * 1.15f * WeightBrakeScale)
+			: ((ThrottleInput != 0.0f) ? (AccelerationRate * WeightAccelScale) : (DecelerationRate * WeightBrakeScale));
+		PrevSpeed = CurrentSpeed;
 		CurrentSpeed = FMath::FInterpConstantTo(CurrentSpeed, TargetSpeed, DeltaTime, AccelRate);
+
+		// Eğer sokak hidrantına bağlıyken araç hareket ettirilirse besleme hortumunu güvenle ayır
+		if (bConnectedToHydrant && FMath::Abs(CurrentSpeed) > 40.0f)
+		{
+			DisconnectHydrantSupply(true);
+		}
 
 		// Direksiyon Dönüşü:
 		// A tuşu: Sola dön (-Yaw)
@@ -566,7 +632,9 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 			}
 		}
 
-		// Zemin Takibi: Yolun eğimini veya rampaları pürüzsüzce takip et
+		// Zemin Takibi: Yolun eğimini, rampaları ve arazi normalini pürüzsüzce takip et
+		float GroundSlopePitch = 0.0f;
+		float GroundSlopeRoll = 0.0f;
 		FHitResult GroundHit;
 		const FVector TraceStart = GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
 		const FVector TraceEnd = GetActorLocation() - FVector(0.0f, 0.0f, 250.0f);
@@ -580,7 +648,15 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 			FVector Loc = GetActorLocation();
 			Loc.Z = FMath::FInterpTo(Loc.Z, TargetZ, DeltaTime, 14.0f);
 			SetActorLocation(Loc, false);
+
+			// Arazi yüzey eğimini araç lokal pitch/roll açısına çevir
+			const FVector LocalNormal = GetActorTransform().InverseTransformVectorNoScale(GroundHit.ImpactNormal);
+			GroundSlopePitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(-LocalNormal.X, LocalNormal.Z)), -16.0f, 16.0f);
+			GroundSlopeRoll = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(LocalNormal.Y, LocalNormal.Z)), -12.0f, 12.0f);
 		}
+
+		// Süspansiyon ağırlık transferi (burun dalma / viraj yatması), fren & sinyal lambaları ve dizel egzoz
+		UpdateSuspensionAndLights(DeltaTime, GroundSlopePitch, GroundSlopeRoll);
 
 		// 3. Eve Yakınlık ve Ses Geçişi Kontrolü:
 		const float DistToHouse = FVector::Dist2D(GetActorLocation(), TargetHouseLocation);
@@ -591,6 +667,14 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 		}
 		UpdateProximitySounds(ProximityFactor);
 	}
+	else
+	{
+		bIsBraking = false;
+		UpdateSuspensionAndLights(DeltaTime, 0.0f, 0.0f);
+	}
+
+	// Sokak Hidrantı 3D Besleme Hortumu & Sürekli Su İkmali (Park halinde bağlıyken çalışır!)
+	UpdateHydrantSupplyLine(DeltaTime);
 }
 
 void AFireTruckVehicle::EnterVehicle(AFirefighterCharacter* Driver)
@@ -598,6 +682,26 @@ void AFireTruckVehicle::EnterVehicle(AFirefighterCharacter* Driver)
 	if (!Driver || bIsDriven)
 	{
 		return;
+	}
+
+	// Her senaryoda itfaiye kıyafeti, SCBA ve kask giyilmeden araca binmeye izin verme!
+	if (!Driver->bHasEquippedTurnoutGear && GetWorld())
+	{
+		bool bHasLocker = false;
+		for (TActorIterator<AFireGearLockerActor> LIt(GetWorld()); LIt; ++LIt)
+		{
+			bHasLocker = true;
+			break;
+		}
+		if (bHasLocker)
+		{
+			for (TActorIterator<AFireMissionManager> MIt(GetWorld()); MIt; ++MIt)
+			{
+				MIt->ShowHUDWarning(TEXT("ONCE ISTASYON DOLABINDAN [E] ILE ITFAIYE KIYAFETI, KASK VE SCBA GIYIN!"), 3.5f, FLinearColor(0.20f, 0.88f, 1.0f, 1.0f));
+				break;
+			}
+			return;
+		}
 	}
 
 	CurrentDriver = Driver;
@@ -809,4 +913,312 @@ void AFireTruckVehicle::DeployHose(AFirefighterCharacter* Firefighter)
 			TEXT("🧯 [YÜKSEK BASINÇLI YANGIN HORTUMU DEVREDE] Araçtan sürekli su beslemesi sağlandı! Yangınları söndürmeye başlayın!"));
 	}
 }
+
+float AFireTruckVehicle::GetTankLoadFactor() const
+{
+	const float MaxTotal = FMath::Max(1.0f, MaxWaterTankLiters + MaxFoamTankLiters);
+	return FMath::Clamp((CurrentWaterTankLiters + CurrentFoamTankLiters) / MaxTotal, 0.0f, 1.0f);
+}
+
+void AFireTruckVehicle::UpdateSuspensionAndLights(float DeltaTime, float GroundPitch, float GroundRoll)
+{
+	const float LoadFactor = GetTankLoadFactor();
+	const float LongAccel = (DeltaTime > SMALL_NUMBER) ? ((CurrentSpeed - PrevSpeed) / DeltaTime) : 0.0f;
+
+	// 1. Yay-Sönümleyici Kabin Ağırlık Transferi (Dolu su tankı virajda daha fazla yana yatar & frende burun çöker!)
+	const float DiveScale = FMath::Lerp(0.75f, 1.35f, LoadFactor);
+	const float TargetDynamicPitch = FMath::Clamp(LongAccel * 0.0022f * DiveScale, -3.4f, 2.4f);
+	const float SpeedTurnFactor = FMath::Clamp(FMath::Abs(CurrentSpeed) / 700.0f, 0.0f, 1.0f);
+	const float TargetDynamicRoll = FMath::Clamp(-SteeringInput * SpeedTurnFactor * 3.8f * DiveScale, -4.5f, 4.5f);
+
+	// Rölantide dizel motor mikro titreşimi
+	const float TimeNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	const float IdleVib = bIsDriven ? (FMath::Sin(TimeNow * 28.0f) * 0.08f) : 0.0f;
+
+	CurrentChassisPitch = FMath::FInterpTo(CurrentChassisPitch, GroundPitch + TargetDynamicPitch + IdleVib, DeltaTime, 6.5f);
+	CurrentChassisRoll = FMath::FInterpTo(CurrentChassisRoll, GroundRoll + TargetDynamicRoll, DeltaTime, 6.0f);
+
+	if (TruckMesh)
+	{
+		// TruckMesh relative Yaw=-90 olduğundan lokal eksenlerde pitch/roll eşlemesi
+		TruckMesh->SetRelativeRotation(FRotator(CurrentChassisRoll, -90.0f, -CurrentChassisPitch));
+	}
+
+	// 2. Fren (Stop) Lambaları
+	const bool bBrakeLit = bIsBraking || (bIsDriven && FMath::Abs(CurrentSpeed) < 25.0f);
+	const float BrakeIntensity = bBrakeLit ? 22.0f : 3.0f;
+	if (BrakeLightLeft) BrakeLightLeft->SetIntensity(BrakeIntensity);
+	if (BrakeLightRight) BrakeLightRight->SetIntensity(BrakeIntensity);
+
+	const FLinearColor BrakeEmissive = bBrakeLit ? FLinearColor(5.5f, 0.08f, 0.05f) : FLinearColor(0.8f, 0.02f, 0.02f);
+	for (UMaterialInstanceDynamic* DMI : BrakeLightDMIs)
+	{
+		if (DMI) DMI->SetVectorParameterValue(FName(TEXT("EmissiveColor")), BrakeEmissive);
+	}
+
+	// 3. Dönüş Sinyal Lambaları (Virajda veya park halindeyken dörtlü flaşör!)
+	TurnSignalBlinkTimer += DeltaTime * 3.2f;
+	const bool bBlinkOn = FMath::Fmod(TurnSignalBlinkTimer, 2.0f) < 1.0f;
+	const bool bSignalsWantBlink = (!bIsDriven && bSirensActive) || (bIsDriven && FMath::Abs(SteeringInput) > 0.25f);
+	const FLinearColor SigEmissive = (bSignalsWantBlink && bBlinkOn) ? FLinearColor(4.5f, 1.8f, 0.05f) : FLinearColor(0.25f, 0.10f, 0.01f);
+	for (UMaterialInstanceDynamic* DMI : TurnSignalDMIs)
+	{
+		if (DMI) DMI->SetVectorParameterValue(FName(TEXT("EmissiveColor")), SigEmissive);
+	}
+
+	// 4. Dizel Egzoz Dumanı devre dışı
+	if (ExhaustSmokeNiagara && ExhaustSmokeNiagara->IsActive())
+	{
+		ExhaustSmokeNiagara->DeactivateImmediate();
+		ExhaustSmokeNiagara->SetVisibility(false);
+	}
+}
+
+void AFireTruckVehicle::CyclePumpPressureStage()
+{
+	PumpPressureStage = (PumpPressureStage + 1) % 3;
+
+	float TargetBar = 12.0f;
+	float RangeVal = 1250.0f;
+	float PowerVal = 220.0f;
+	float DischargeVal = 18.0f;
+	FString StageName = TEXT("STANDART (12 Bar)");
+
+	if (PumpPressureStage == 0)
+	{
+		TargetBar = 8.0f;
+		RangeVal = 960.0f;
+		PowerVal = 165.0f;
+		DischargeVal = 12.5f;
+		StageName = TEXT("EKONOMİK / TASARRUFLU (8 Bar)");
+	}
+	else if (PumpPressureStage == 2)
+	{
+		TargetBar = 16.0f;
+		RangeVal = 1580.0f;
+		PowerVal = 285.0f;
+		DischargeVal = 24.5f;
+		StageName = TEXT("YÜKSEK TAZYİK / MAKSİMUM (16 Bar)");
+	}
+
+	PumpPressureBar = TargetBar;
+
+	// Bağlı tüm hortum söndürücülerine yeni pompa basıncını anında aktar
+	if (GetWorld())
+	{
+		for (TActorIterator<AFireExtinguisher> It(GetWorld()); It; ++It)
+		{
+			if (It->bIsHoseConnectedToTruck && It->ConnectedTruck == this)
+			{
+				It->MaxPressureBar = TargetBar;
+				It->SprayRange = RangeVal;
+				It->ExtinguishPower = PowerVal;
+				It->DischargeRate = DischargeVal;
+			}
+		}
+	}
+
+	if (USoundWave* ClickSnd = UFireAudioHelper::GetRadioStaticSound())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, ClickSnd, GetActorLocation(), 0.55f * UFireAudioHelper::GetEffectiveVolume(), 0.9f + PumpPressureStage * 0.2f);
+	}
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(46, 3.2f, FColor::Cyan,
+			FString::Printf(TEXT("⚙️ [ARAÇ POMPA PANELİ] Basınç Kademesi: %s"), *StageName));
+	}
+}
+
+void AFireTruckVehicle::InitializeHydrantSupplyVisuals()
+{
+	UStaticMesh* HoseSegMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FireSimulation/Models/SM_HoseSegment.SM_HoseSegment"));
+	UMaterialInterface* HoseBaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_FireHose_Canvas.M_FireHose_Canvas"));
+	UMaterialInstanceDynamic* SupplyMat = HoseBaseMat ? UMaterialInstanceDynamic::Create(HoseBaseMat, this) : nullptr;
+	if (SupplyMat)
+	{
+		// Besleme hortumu (suction/supply line) belirgin itfaiye turuncu-kırmızısı
+		SupplyMat->SetVectorParameterValue(TEXT("HoseColor"), FLinearColor(0.88f, 0.22f, 0.04f, 1.0f));
+		SupplyMat->SetScalarParameterValue(TEXT("Wetness"), 0.55f);
+	}
+
+	if (!HoseSegMesh)
+	{
+		return;
+	}
+
+	HydrantSupplySegments.Empty();
+	for (int32 i = 0; i < NumHydrantSupplySegments; ++i)
+	{
+		USplineMeshComponent* Seg = NewObject<USplineMeshComponent>(this, *FString::Printf(TEXT("HydrantSupplySeg_%d"), i));
+		if (!Seg) continue;
+		Seg->SetMobility(EComponentMobility::Movable);
+		Seg->SetStaticMesh(HoseSegMesh);
+		Seg->SetForwardAxis(ESplineMeshAxis::X, false);
+		Seg->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Seg->SetCastShadow(true);
+		Seg->SetUsingAbsoluteLocation(true);
+		Seg->SetUsingAbsoluteRotation(true);
+		Seg->SetUsingAbsoluteScale(true);
+		if (SupplyMat) Seg->SetMaterial(0, SupplyMat);
+		Seg->SetupAttachment(RootComponent);
+		Seg->RegisterComponent();
+		Seg->SetVisibility(false);
+		HydrantSupplySegments.Add(Seg);
+	}
+}
+
+bool AFireTruckVehicle::ToggleHydrantSupplyConnection()
+{
+	if (bConnectedToHydrant)
+	{
+		DisconnectHydrantSupply(true);
+		return false;
+	}
+
+	if (!GetWorld())
+	{
+		return false;
+	}
+
+	// En yakın sokak yangın hidrantını bul (< 18 metre)
+	AActor* BestHydrant = nullptr;
+	float BestDist = 1850.0f;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Cand = *It;
+		if (!Cand || Cand == this || Cand->IsHidden()) continue;
+#if WITH_EDITOR
+		const FString Lbl = Cand->GetActorLabel();
+#else
+		const FString Lbl = Cand->GetName();
+#endif
+		if (Lbl.Contains(TEXT("Hydrant"), ESearchCase::IgnoreCase) || Lbl.Contains(TEXT("Hidrant"), ESearchCase::IgnoreCase))
+		{
+			const float D = FVector::Dist2D(GetActorLocation(), Cand->GetActorLocation());
+			if (D < BestDist)
+			{
+				BestDist = D;
+				BestHydrant = Cand;
+			}
+		}
+	}
+
+	if (!BestHydrant)
+	{
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(47, 3.5f, FColor::Yellow,
+				TEXT("🚒 [HİDRANT BULUNAMADI] İtfaiye aracını sokaktaki kırmızı yangın hidrantına 18m içine park edin!"));
+		}
+		return false;
+	}
+
+	bConnectedToHydrant = true;
+	ConnectedHydrantActor = BestHydrant;
+	if (USoundWave* Snd = UFireAudioHelper::GetFireSizzleSound())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Snd, BestHydrant->GetActorLocation(), 0.75f * UFireAudioHelper::GetEffectiveVolume(), 0.85f);
+	}
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(47, 4.2f, FColor::Emerald,
+			TEXT("🚰 [HİDRANT BESLEME HATTI BAĞLANDI!] Şehir şebekesinden araca +120 L/sn sürekli su basılıyor!"));
+	}
+	return true;
+}
+
+void AFireTruckVehicle::DisconnectHydrantSupply(bool bNotifyUser)
+{
+	if (!bConnectedToHydrant)
+	{
+		return;
+	}
+	bConnectedToHydrant = false;
+	ConnectedHydrantActor.Reset();
+	for (USplineMeshComponent* Seg : HydrantSupplySegments)
+	{
+		if (Seg) Seg->SetVisibility(false);
+	}
+	if (bNotifyUser && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(47, 3.0f, FColor::Orange,
+			TEXT("🔌 [HİDRANT BESLEME HATTI AYRILDI] Araç kendi su tankından beslenmeye geçti."));
+	}
+}
+
+void AFireTruckVehicle::UpdateHydrantSupplyLine(float DeltaTime)
+{
+	if (!bConnectedToHydrant)
+	{
+		return;
+	}
+
+	AActor* Hydrant = ConnectedHydrantActor.Get();
+	if (!Hydrant || !GetWorld())
+	{
+		DisconnectHydrantSupply(false);
+		return;
+	}
+
+	const FVector TruckIntake = GetActorLocation() + GetActorRotation().RotateVector(FVector(-120.0f, -125.0f, -10.0f));
+	const FVector HydrantOutlet = Hydrant->GetActorLocation() + FVector(0.0f, 0.0f, 52.0f);
+	if (FVector::Dist2D(TruckIntake, HydrantOutlet) > 2100.0f)
+	{
+		DisconnectHydrantSupply(true);
+		return;
+	}
+
+	// Şehir şebekesinden sürekli yüksek debili su ikmali (+120 L/sn)
+	CurrentWaterTankLiters = FMath::Min(MaxWaterTankLiters, CurrentWaterTankLiters + 120.0f * DeltaTime);
+	for (TActorIterator<AFireExtinguisher> It(GetWorld()); It; ++It)
+	{
+		if (It->bIsHoseConnectedToTruck && It->ConnectedTruck == this)
+		{
+			It->CurrentCapacity = CurrentWaterTankLiters;
+		}
+	}
+
+	// 6 segmentli kalın 3D besleme hortumunu hidranttan araca zemine oturarak çiz
+	const int32 NumPts = HydrantSupplySegments.Num() + 1;
+	TArray<FVector> Pts;
+	Pts.Reserve(NumPts);
+	FCollisionQueryParams QParams;
+	QParams.AddIgnoredActor(this);
+	QParams.AddIgnoredActor(Hydrant);
+
+	for (int32 p = 0; p < NumPts; ++p)
+	{
+		const float A = static_cast<float>(p) / static_cast<float>(NumPts - 1);
+		FVector Pt = FMath::Lerp(HydrantOutlet, TruckIntake, A);
+		if (p > 0 && p < NumPts - 1)
+		{
+			FHitResult GHit;
+			if (GetWorld()->LineTraceSingleByChannel(GHit, Pt + FVector(0, 0, 120.0f), Pt - FVector(0, 0, 260.0f), ECC_WorldStatic, QParams))
+			{
+				const float EndBlend = FMath::Clamp(FMath::Min(A, 1.0f - A) * 3.8f, 0.0f, 1.0f);
+				Pt.Z = FMath::Lerp(Pt.Z, GHit.ImpactPoint.Z + 6.5f, EndBlend);
+			}
+		}
+		Pts.Add(Pt);
+	}
+
+	for (int32 i = 0; i < HydrantSupplySegments.Num(); ++i)
+	{
+		USplineMeshComponent* Seg = HydrantSupplySegments[i];
+		if (!Seg || i + 1 >= Pts.Num()) continue;
+		const FVector P0 = Pts[i];
+		const FVector P1 = Pts[i + 1];
+		const FVector Tan0 = (i > 0) ? ((P1 - Pts[i - 1]) * 0.5f) : (P1 - P0);
+		const FVector Tan1 = (i + 2 < Pts.Num()) ? ((Pts[i + 2] - P0) * 0.5f) : (P1 - P0);
+		Seg->SetWorldLocation(FVector::ZeroVector);
+		Seg->SetWorldRotation(FRotator::ZeroRotator);
+		Seg->SetWorldScale3D(FVector::OneVector);
+		Seg->SetStartAndEnd(P0, Tan0, P1, Tan1, false);
+		Seg->SetStartScale(FVector2D(1.45f, 1.45f), false);
+		Seg->SetEndScale(FVector2D(1.45f, 1.45f), true);
+		Seg->SetVisibility(true);
+	}
+}
+
 

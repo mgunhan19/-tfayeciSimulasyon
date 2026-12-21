@@ -2,7 +2,9 @@
 
 #include "FireStationPole.h"
 #include "FirefighterCharacter.h"
+#include "FireMissionManager.h"
 #include "FireAudioHelper.h"
+#include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/PointLightComponent.h"
@@ -211,6 +213,22 @@ void AFireStationPole::StartSlide(AFirefighterCharacter* Firefighter)
 
 	if (Firefighter->bIsSleepingInBed)
 	{
+		return;
+	}
+
+	// Önce dolaptan itfaiye koruyucu kıyafeti, kask ve SCBA oksijen tüpünü giymeden direğe inilmez!
+	if (!Firefighter->bHasEquippedTurnoutGear)
+	{
+		if (GetWorld())
+		{
+			for (TActorIterator<AFireMissionManager> MgrIt(GetWorld()); MgrIt; ++MgrIt)
+			{
+				MgrIt->ShowHUDWarning(
+					TEXT("TECHIZAT EKSIK! Once kirmizi dolaptan itfaiye kiyafeti, kask ve SCBA tupunu giy ([E])!"),
+					4.0f, FLinearColor(1.0f, 0.55f, 0.12f, 1.0f));
+				break;
+			}
+		}
 		return;
 	}
 

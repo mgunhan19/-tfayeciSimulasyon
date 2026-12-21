@@ -299,6 +299,16 @@ USoundWaveProcedural* UFireAudioHelper::GetSCBABreathSound()
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/SCBA_Breath.wav"), 40);
 }
 
+USoundWaveProcedural* UFireAudioHelper::GetPASSAlarmSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/PASS_Alarm.wav"), 30);
+}
+
+USoundWaveProcedural* UFireAudioHelper::GetHeartbeatSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Heartbeat_Pulse.wav"), 40);
+}
+
 // ----------------- ARAÇ & ALARM -----------------
 USoundWaveProcedural* UFireAudioHelper::GetAmbulanceSirenSound()
 {

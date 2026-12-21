@@ -33,6 +33,16 @@ enum class EExtinguisherAgentType : uint8
 };
 
 /**
+ * Hortum Lans / Nozul Püskürtme Modu (Düz Tazyik vs Geniş Sis Perdesi)
+ */
+UENUM(BlueprintType)
+enum class ENozzleSprayPattern : uint8
+{
+	StraightJet UMETA(DisplayName = "Düz Tazyik (Jet — Uzun Menzil)"),
+	FogCone     UMETA(DisplayName = "Geniş Sis Perdesi (Fog — Isı Kalkanı & Gaz Soğutma)")
+};
+
+/**
  * Söndürme maddesinin yangın sınıfına verdiği tepki türü
  */
 UENUM(BlueprintType)
@@ -53,6 +63,7 @@ enum class EFireState : uint8
 {
 	Active        UMETA(DisplayName = "Aktif Yanıyor"),
 	Extinguishing UMETA(DisplayName = "Söndürülüyor"),
+	Smoldering    UMETA(DisplayName = "Köz / Soğutma Gerekli"),
 	Extinguished  UMETA(DisplayName = "Tamamen Söndü"),
 	Exploded      UMETA(DisplayName = "Tehlikeli Reaksiyon / Patlama")
 };

@@ -3,12 +3,28 @@
 #include "FireExtinguisher.h"
 #include "FireActor.h"
 #include "FireTruckVehicle.h"
+#include "FireMissionManager.h"
+#include "FirefighterCharacter.h"
+#include "FlammableComponent.h"
 #include "FireClassificationDataAsset.h"
 #include "Scenarios/WildfireWindController.h"
 #include "Scenarios/ForestAnimalActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/SplineMeshComponent.h"
+#include "Components/DecalComponent.h"
+#include "Engine/DecalActor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/OverlapResult.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Engine/World.h"
@@ -35,6 +51,13 @@ AFireExtinguisher::AFireExtinguisher()
 	SprayNiagaraComponent->SetupAttachment(NozzlePoint);
 	SprayNiagaraComponent->bAutoActivate = false;
 
+	ImpactSplashNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("ImpactSplashNiagaraComponent"));
+	ImpactSplashNiagaraComponent->SetupAttachment(RootComponent);
+	ImpactSplashNiagaraComponent->SetUsingAbsoluteLocation(true);
+	ImpactSplashNiagaraComponent->SetUsingAbsoluteRotation(true);
+	ImpactSplashNiagaraComponent->SetUsingAbsoluteScale(true);
+	ImpactSplashNiagaraComponent->bAutoActivate = false;
+
 	SprayAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("SprayAudio"));
 	SprayAudio->SetupAttachment(NozzlePoint);
 	SprayAudio->bAutoActivate = false;
@@ -44,7 +67,7 @@ void AFireExtinguisher::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Varsayılan Niagara sistemlerini (varsa) yükle — Köpük için ayrı Niagara desteği
+	// Varsayılan Niagara sistemlerini yükle (Su, AFFF Köpük, Kuru Toz, Yüzey Sıçraması)
 	if (!FoamSprayNiagaraAsset)
 	{
 		FoamSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Foam_Spray.NS_Foam_Spray"));
@@ -57,6 +80,32 @@ void AFireExtinguisher::BeginPlay()
 	{
 		DryChemSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_DryChem_Spray.NS_DryChem_Spray"));
 	}
+	if (!ImpactSplashNiagaraAsset)
+	{
+		ImpactSplashNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Water_Splash.NS_Water_Splash"));
+	}
+	if (ImpactSplashNiagaraComponent && ImpactSplashNiagaraAsset)
+	{
+		ImpactSplashNiagaraComponent->SetAsset(ImpactSplashNiagaraAsset);
+	}
+
+	// Yüzey tepki decalleri (Islak zemin & AFFF köpük tabakası)
+	if (!WetPuddleDecalMaterial)
+	{
+		WetPuddleDecalMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_Decal_WetPuddle.M_Decal_WetPuddle"));
+	}
+	if (!FoamBlanketDecalMaterial)
+	{
+		FoamBlanketDecalMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_Decal_FoamBlanket.M_Decal_FoamBlanket"));
+	}
+
+	// 3D Parabolik Akışkan Hüzmesi Materyal & Mesh Varlıkları
+	WaterStreamMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_Spray_Water.M_Spray_Water"));
+	FoamStreamMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_Spray_Foam.M_Spray_Foam"));
+	DryChemStreamMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_Spray_DryChem.M_Spray_DryChem"));
+	StreamSegmentMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FireSimulation/Models/SM_HoseSegment.SM_HoseSegment"));
+
+	InitializeSprayStreamMeshes();
 
 	// Otomatik Görünürlük: Eğer henüz Blueprint'te mesh seçilmemişse, motorun silindirini kırmızı boyayarak tüp yap
 	if (ExtinguisherMesh && ExtinguisherMesh->GetStaticMesh() == nullptr)
@@ -130,13 +179,22 @@ void AFireExtinguisher::Tick(float DeltaTime)
 			return;
 		}
 
-		// Seçili söndürme maddesine göre tank tüketimi ve araç tankı senkronizasyonu
+		// Seçili söndürme maddesine göre tank tüketimi, araç tankı senkronizasyonu ve AAR su/köpük telemetrisi
 		if (bIsHoseConnectedToTruck && AgentType == EExtinguisherAgentType::Foam)
 		{
-			CurrentFoamCapacity = FMath::Max(0.0f, CurrentFoamCapacity - (FoamDischargeRate * DeltaTime));
+			const float UsedFoam = FoamDischargeRate * DeltaTime;
+			CurrentFoamCapacity = FMath::Max(0.0f, CurrentFoamCapacity - UsedFoam);
 			if (ConnectedTruck)
 			{
 				ConnectedTruck->CurrentFoamTankLiters = CurrentFoamCapacity;
+			}
+			if (GetWorld())
+			{
+				for (TActorIterator<AFireMissionManager> MIt(GetWorld()); MIt; ++MIt)
+				{
+					MIt->TotalFoamUsedLiters += UsedFoam;
+					break;
+				}
 			}
 		}
 		else if (bIsHoseConnectedToTruck && AgentType == EExtinguisherAgentType::DryChemicalPowder)
@@ -145,10 +203,19 @@ void AFireExtinguisher::Tick(float DeltaTime)
 		}
 		else
 		{
-			CurrentCapacity = FMath::Max(0.0f, CurrentCapacity - (DischargeRate * DeltaTime));
+			const float UsedWater = DischargeRate * DeltaTime;
+			CurrentCapacity = FMath::Max(0.0f, CurrentCapacity - UsedWater);
 			if (ConnectedTruck)
 			{
 				ConnectedTruck->CurrentWaterTankLiters = CurrentCapacity;
+			}
+			if (GetWorld())
+			{
+				for (TActorIterator<AFireMissionManager> MIt(GetWorld()); MIt; ++MIt)
+				{
+					MIt->TotalWaterUsedLiters += UsedWater;
+					break;
+				}
 			}
 		}
 
@@ -167,13 +234,14 @@ float AFireExtinguisher::GetPressureFactor() const
 {
 	const float ActiveMax = GetActiveAgentMaxCapacity();
 	const float Ratio = (ActiveMax > 0.0f) ? FMath::Clamp(GetActiveAgentCapacity() / ActiveMax, 0.0f, 1.0f) : 0.0f;
-	if (Ratio >= 0.40f)
+	float BaseFactor = 1.0f;
+	if (Ratio < 0.40f)
 	{
-		return 1.0f;
+		// Depo %40 altına indikçe basınç, menzil ve söndürme etkisi kademeli düşer
+		const float LowAlpha = FMath::Clamp(Ratio / 0.40f, 0.0f, 1.0f);
+		BaseFactor = FMath::Lerp(MinLowTankPressureFactor, 1.0f, LowAlpha);
 	}
-	// Depo %40 altına indikçe basınç, menzil ve söndürme etkisi kademeli düşer
-	const float LowAlpha = FMath::Clamp(Ratio / 0.40f, 0.0f, 1.0f);
-	return FMath::Lerp(MinLowTankPressureFactor, 1.0f, LowAlpha);
+	return FMath::Clamp(BaseFactor * FMath::Clamp(ExternalPressureMultiplier, 0.30f, 1.0f), 0.15f, 1.0f);
 }
 
 void AFireExtinguisher::ConnectToFireTruckPump(AFireTruckVehicle* InTruck)
@@ -267,6 +335,24 @@ EExtinguisherAgentType AFireExtinguisher::CycleNozzleAgent()
 	return NextAgent;
 }
 
+ENozzleSprayPattern AFireExtinguisher::ToggleSprayPattern()
+{
+	SprayPattern = (SprayPattern == ENozzleSprayPattern::StraightJet)
+		? ENozzleSprayPattern::FogCone
+		: ENozzleSprayPattern::StraightJet;
+	return SprayPattern;
+}
+
+float AFireExtinguisher::GetFogHeatShieldProtection() const
+{
+	if (bIsSpraying && SprayPattern == ENozzleSprayPattern::FogCone &&
+		(AgentType == EExtinguisherAgentType::Water || AgentType == EExtinguisherAgentType::Foam))
+	{
+		return 0.65f * GetPressureFactor();
+	}
+	return 0.0f;
+}
+
 void AFireExtinguisher::StartSpray()
 {
 	if (GetActiveAgentCapacity() <= 0.0f)
@@ -323,15 +409,236 @@ void AFireExtinguisher::StartSpray()
 void AFireExtinguisher::StopSpray()
 {
 	bIsSpraying = false;
+	bHasValidImpact = false;
 
 	if (SprayNiagaraComponent)
 	{
 		SprayNiagaraComponent->Deactivate();
 	}
+	if (ImpactSplashNiagaraComponent)
+	{
+		ImpactSplashNiagaraComponent->Deactivate();
+	}
+	HideSprayStreamMeshes();
 
 	if (SprayAudio)
 	{
 		SprayAudio->Stop();
+	}
+}
+
+void AFireExtinguisher::InitializeSprayStreamMeshes()
+{
+	if (!StreamSegmentMesh)
+	{
+		return;
+	}
+
+	SprayStreamSegments.Empty();
+	for (int32 i = 0; i < NumStreamSplineSegments; ++i)
+	{
+		USplineMeshComponent* Seg = NewObject<USplineMeshComponent>(this, *FString::Printf(TEXT("SprayStreamSeg_%d"), i));
+		if (!Seg)
+		{
+			continue;
+		}
+		Seg->SetMobility(EComponentMobility::Movable);
+		Seg->SetStaticMesh(StreamSegmentMesh);
+		Seg->SetForwardAxis(ESplineMeshAxis::X, false);
+		Seg->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Seg->SetCastShadow(false);
+		Seg->SetUsingAbsoluteLocation(true);
+		Seg->SetUsingAbsoluteRotation(true);
+		Seg->SetUsingAbsoluteScale(true);
+		Seg->SetupAttachment(RootComponent);
+		Seg->RegisterComponent();
+		Seg->SetVisibility(false);
+		SprayStreamSegments.Add(Seg);
+	}
+}
+
+void AFireExtinguisher::HideSprayStreamMeshes()
+{
+	for (USplineMeshComponent* Seg : SprayStreamSegments)
+	{
+		if (Seg)
+		{
+			Seg->SetVisibility(false);
+		}
+	}
+}
+
+void AFireExtinguisher::UpdateSprayStreamVisual(const TArray<FVector>& ArcPoints, float PressureFactor, float DeltaTime)
+{
+	if (ArcPoints.Num() < 2 || SprayStreamSegments.Num() == 0)
+	{
+		HideSprayStreamMeshes();
+		return;
+	}
+
+	UMaterialInterface* ActiveMat = WaterStreamMaterial;
+	const bool bIsFog = (SprayPattern == ENozzleSprayPattern::FogCone);
+	float BaseRadiusScale = bIsFog ? 1.15f : 0.72f;
+	float FlareMultiplier = bIsFog ? 7.8f : 2.6f;
+
+	if (AgentType == EExtinguisherAgentType::Foam)
+	{
+		ActiveMat = FoamStreamMaterial ? FoamStreamMaterial : WaterStreamMaterial;
+		BaseRadiusScale = bIsFog ? 1.35f : 1.05f;
+		FlareMultiplier = bIsFog ? 8.2f : 3.8f;
+	}
+	else if (AgentType == EExtinguisherAgentType::DryChemicalPowder)
+	{
+		ActiveMat = DryChemStreamMaterial ? DryChemStreamMaterial : WaterStreamMaterial;
+		BaseRadiusScale = 1.25f;
+		FlareMultiplier = 5.2f;
+	}
+
+	const int32 ActiveSegCount = FMath::Min(SprayStreamSegments.Num(), ArcPoints.Num() - 1);
+	const float Pulse = 1.0f + FMath::Sin(RecoilAnimTime * 34.0f) * 0.08f;
+
+	for (int32 i = 0; i < SprayStreamSegments.Num(); ++i)
+	{
+		USplineMeshComponent* Seg = SprayStreamSegments[i];
+		if (!Seg)
+		{
+			continue;
+		}
+		if (i >= ActiveSegCount)
+		{
+			Seg->SetVisibility(false);
+			continue;
+		}
+
+		const FVector P0 = ArcPoints[i];
+		const FVector P1 = ArcPoints[i + 1];
+		const FVector SegVec = P1 - P0;
+		const float SegLen = SegVec.Size();
+		if (SegLen < 2.0f)
+		{
+			Seg->SetVisibility(false);
+			continue;
+		}
+
+		// Komşu noktalardan akıcı parabolik tanjant hesapla
+		const FVector Tan0 = (i > 0) ? ((P1 - ArcPoints[i - 1]) * 0.5f) : SegVec;
+		const FVector Tan1 = (i + 2 < ArcPoints.Num()) ? ((ArcPoints[i + 2] - P0) * 0.5f) : SegVec;
+
+		const float Alpha0 = static_cast<float>(i) / static_cast<float>(FMath::Max(1, ActiveSegCount));
+		const float Alpha1 = static_cast<float>(i + 1) / static_cast<float>(FMath::Max(1, ActiveSegCount));
+
+		const float Scale0 = BaseRadiusScale * FMath::Lerp(0.55f, FlareMultiplier, Alpha0) * FMath::Lerp(0.65f, 1.0f, PressureFactor) * Pulse;
+		const float Scale1 = BaseRadiusScale * FMath::Lerp(0.55f, FlareMultiplier, Alpha1) * FMath::Lerp(0.65f, 1.0f, PressureFactor) * Pulse;
+
+		if (ActiveMat && Seg->GetMaterial(0) != ActiveMat)
+		{
+			Seg->SetMaterial(0, ActiveMat);
+		}
+		Seg->SetWorldLocation(FVector::ZeroVector);
+		Seg->SetWorldRotation(FRotator::ZeroRotator);
+		Seg->SetWorldScale3D(FVector::OneVector);
+		Seg->SetStartAndEnd(P0, Tan0, P1, Tan1, false);
+		Seg->SetStartScale(FVector2D(Scale0, Scale0), false);
+		Seg->SetEndScale(FVector2D(Scale1, Scale1), true);
+		Seg->SetVisibility(true);
+	}
+}
+
+void AFireExtinguisher::SpawnSurfaceReactionDecal(const FVector& HitLoc, const FVector& HitNormal)
+{
+	if (!GetWorld() || SurfaceDecalCooldown > 0.0f)
+	{
+		return;
+	}
+
+	UMaterialInterface* DecalMat = nullptr;
+	float DecalRadius = 85.0f;
+	float DecalLife = 32.0f;
+
+	if (AgentType == EExtinguisherAgentType::Water)
+	{
+		DecalMat = WetPuddleDecalMaterial;
+		DecalRadius = FMath::FRandRange(75.0f, 125.0f);
+		DecalLife = 30.0f;
+		SurfaceDecalCooldown = 0.24f;
+	}
+	else if (AgentType == EExtinguisherAgentType::Foam)
+	{
+		DecalMat = FoamBlanketDecalMaterial;
+		DecalRadius = FMath::FRandRange(95.0f, 150.0f);
+		DecalLife = 50.0f;
+		SurfaceDecalCooldown = 0.20f;
+	}
+	else
+	{
+		return;
+	}
+
+	if (!DecalMat)
+	{
+		return;
+	}
+
+	// Ölü referansları temizle ve havuz limiti aşılırsa en eski decali kaldır
+	SpawnedSurfaceDecals.RemoveAll([](const TWeakObjectPtr<ADecalActor>& Ptr) { return !Ptr.IsValid(); });
+	if (SpawnedSurfaceDecals.Num() >= MaxActiveSurfaceDecals)
+	{
+		if (ADecalActor* Oldest = SpawnedSurfaceDecals[0].Get())
+		{
+			Oldest->Destroy();
+		}
+		SpawnedSurfaceDecals.RemoveAt(0);
+	}
+
+	FRotator DecalRot = (-HitNormal).Rotation();
+	DecalRot.Roll = FMath::FRandRange(0.0f, 360.0f);
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADecalActor* Decal = GetWorld()->SpawnActor<ADecalActor>(HitLoc + HitNormal * 2.0f, DecalRot, SpawnParams);
+	if (Decal && Decal->GetDecal())
+	{
+		Decal->SetDecalMaterial(DecalMat);
+		Decal->GetDecal()->DecalSize = FVector(38.0f, DecalRadius, DecalRadius);
+		Decal->GetDecal()->SetFadeScreenSize(0.001f);
+		Decal->GetDecal()->SetFadeOut(DecalLife * 0.65f, DecalLife * 0.35f, true);
+		Decal->SetLifeSpan(DecalLife + 1.0f);
+		SpawnedSurfaceDecals.Add(Decal);
+	}
+}
+
+void AFireExtinguisher::ApplyNozzleRecoil(const FVector& AimDir, float PressureFactor, float DeltaTime)
+{
+	if (!bIsHoseConnectedToTruck || RecoilPushbackStrength <= 0.0f)
+	{
+		return;
+	}
+
+	ACharacter* OwnerChar = Cast<ACharacter>(GetOwner());
+	if (!OwnerChar)
+	{
+		return;
+	}
+
+	// 1. Yüksek basınçlı su hattında hafif geriye doğru itme (karakter ayakta ve eğilmemişken daha belirgin)
+	if (UCharacterMovementComponent* MoveComp = OwnerChar->GetCharacterMovement())
+	{
+		if (MoveComp->IsMovingOnGround())
+		{
+			const FVector PushBack2D = -FVector(AimDir.X, AimDir.Y, 0.0f).GetSafeNormal();
+			const float StanceScale = (OwnerChar->bIsCrouched) ? 0.35f : 1.0f;
+			MoveComp->AddForce(PushBack2D * RecoilPushbackStrength * 120.0f * PressureFactor * StanceScale);
+		}
+	}
+
+	// 2. Hafif organik nozul titreşimi (kamera pitch/yaw mikro sallantısı)
+	if (APlayerController* PC = Cast<APlayerController>(OwnerChar->GetController()))
+	{
+		const float ShakeAmp = 0.09f * PressureFactor;
+		const float PitchJitter = FMath::Sin(RecoilAnimTime * 29.0f) * ShakeAmp * DeltaTime * 18.0f;
+		const float YawJitter = FMath::Cos(RecoilAnimTime * 23.0f) * ShakeAmp * 0.65f * DeltaTime * 18.0f;
+		PC->AddPitchInput(-FMath::Abs(PitchJitter) * 0.12f + PitchJitter * 0.5f);
+		PC->AddYawInput(YawJitter);
 	}
 }
 
@@ -351,104 +658,247 @@ void AFireExtinguisher::PerformSprayTrace(float DeltaTime)
 		return;
 	}
 
+	RecoilAnimTime += DeltaTime;
+	if (SurfaceDecalCooldown > 0.0f)
+	{
+		SurfaceDecalCooldown = FMath::Max(0.0f, SurfaceDecalCooldown - DeltaTime);
+	}
+
 	const float PressureFactor = GetPressureFactor();
-	const float EffectiveRange = SprayRange * FMath::Lerp(0.45f, 1.0f, PressureFactor);
-	const float EffectivePower = ExtinguishPower * PressureFactor;
+	const bool bIsFogMode = (SprayPattern == ENozzleSprayPattern::FogCone && AgentType != EExtinguisherAgentType::DryChemicalPowder);
+	const float RangePatternMult = bIsFogMode ? 0.54f : 1.0f;
+	const float PowerPatternMult = bIsFogMode ? 0.72f : 1.0f;
+	const float EffectiveRange = SprayRange * FMath::Lerp(0.45f, 1.0f, PressureFactor) * RangePatternMult;
+	const float EffectivePower = ExtinguishPower * PressureFactor * PowerPatternMult;
 
-	const FVector Start = NozzlePoint ? NozzlePoint->GetComponentLocation() : GetActorLocation();
-	const FVector Forward = GetOwner() ? GetOwner()->GetActorForwardVector() : (NozzlePoint ? NozzlePoint->GetForwardVector() : GetActorForwardVector());
+	// 1. Püskürtme başlangıç noktası (3D pirinç lans ucu varsa oradan) ve kamera nişan doğrultusu
+	FVector Start = NozzlePoint ? NozzlePoint->GetComponentLocation() : GetActorLocation();
+	FVector AimDir = GetOwner() ? GetOwner()->GetActorForwardVector() : GetActorForwardVector();
 
-	// 1. Görsel Su / Köpük / Kuru Toz Püskürtme Efekti (Her maddeye özgün renk, yoğunluk ve parçacık boyutu)
-	FColor JetColor = FColor(150, 215, 255);
-	int32 ParticleCount = 8;
-	float ConeAngleDeg = 16.0f;
-	float MinRadius = 14.0f;
-	float MaxRadius = 28.0f;
-
-	if (AgentType == EExtinguisherAgentType::Foam)
+	if (AFirefighterCharacter* FF = Cast<AFirefighterCharacter>(GetOwner()))
 	{
-		// AFFF Köpük: kalın, yoğun krem-beyaz köpük kabarcıkları ve geniş kaplama konisi
-		JetColor = FColor(250, 252, 240);
-		ParticleCount = 12;
-		ConeAngleDeg = 22.0f;
-		MinRadius = 20.0f;
-		MaxRadius = 42.0f;
-	}
-	else if (AgentType == EExtinguisherAgentType::DryChemicalPowder)
-	{
-		// Kuru Kimyevi Toz: sarımsı-beyaz yoğun toz bulutu
-		JetColor = FColor(255, 240, 175);
-		ParticleCount = 11;
-		ConeAngleDeg = 24.0f;
-		MinRadius = 18.0f;
-		MaxRadius = 36.0f;
+		Start = FF->GetNozzleTipWorldLocation();
+		if (APlayerController* PC = Cast<APlayerController>(FF->GetController()))
+		{
+			FVector CamLoc;
+			FRotator CamRot;
+			PC->GetPlayerViewPoint(CamLoc, CamRot);
+			AimDir = CamRot.Vector().GetSafeNormal();
+			// Hafif yukarı nişan telafisi (parabolik düşüşle çapraz nişangâha tam otursun)
+			AimDir = (AimDir + FVector(0.0f, 0.0f, 0.06f)).GetSafeNormal();
+		}
+		else
+		{
+			AimDir = FF->GetActorForwardVector();
+		}
 	}
 
-	DrawDebugCone(GetWorld(), Start, Forward, EffectiveRange, FMath::DegreesToRadians(ConeAngleDeg), FMath::DegreesToRadians(ConeAngleDeg), 12, JetColor, false, 0.05f, 0, 2.0f);
-
-	for (int32 i = 0; i < ParticleCount; ++i)
+	// Niagara püskürtme bileşenini gerçek lans ucuna ve nişan yönüne hizala
+	if (SprayNiagaraComponent)
 	{
-		const float Dist = FMath::FRandRange(80.0f, FMath::Max(100.0f, EffectiveRange));
-		const float Spread = (Dist / FMath::Max(100.0f, EffectiveRange)) * (AgentType == EExtinguisherAgentType::Water ? 85.0f : 135.0f);
-		const FVector DropPos = Start + (Forward * Dist) + FVector(FMath::FRandRange(-Spread, Spread), FMath::FRandRange(-Spread, Spread), FMath::FRandRange(-Spread * 0.5f, Spread * 0.5f));
-		const float DropSize = FMath::FRandRange(MinRadius, MaxRadius) * PressureFactor;
-		DrawDebugSphere(GetWorld(), DropPos, DropSize, 6, JetColor, false, 0.09f, 0, 1.6f);
+		SprayNiagaraComponent->SetWorldLocation(Start);
+		// FountainLightweight varsayılan +Z eksenine fışkırır; +Z'yi AimDir yönüne çevir!
+		const FQuat AlignZToAim = FQuat::FindBetweenNormals(FVector::UpVector, AimDir);
+		SprayNiagaraComponent->SetWorldRotation(AlignZToAim);
+		SprayNiagaraComponent->SetWorldScale3D(FVector(FMath::Lerp(0.55f, 1.15f, PressureFactor)));
 	}
+
+	// 2. Parabolik Balistik İzleme + Duvar / Zemin / Kapı Engel Çarpışması (Su artık duvar içinden geçmez!)
+	const float LaunchSpeed = (AgentType == EExtinguisherAgentType::Water)
+		? FMath::Lerp(1150.0f, 2150.0f, PressureFactor)
+		: (AgentType == EExtinguisherAgentType::Foam
+			? FMath::Lerp(950.0f, 1650.0f, PressureFactor)
+			: FMath::Lerp(850.0f, 1350.0f, PressureFactor));
+	const float GravityZ = (AgentType == EExtinguisherAgentType::Water) ? -980.0f
+		: (AgentType == EExtinguisherAgentType::Foam ? -760.0f : -260.0f);
+
+	const float TotalFlightTime = EffectiveRange / FMath::Max(400.0f, LaunchSpeed);
+	const int32 Steps = NumStreamSplineSegments;
+	const float StepDt = TotalFlightTime / static_cast<float>(Steps);
+
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(FireSprayBallistic), true);
+	TraceParams.AddIgnoredActor(this);
+	if (GetOwner())
+	{
+		TraceParams.AddIgnoredActor(GetOwner());
+	}
+	if (ConnectedTruck)
+	{
+		TraceParams.AddIgnoredActor(ConnectedTruck);
+	}
+	// Alev aktörlerinin kendi küresi duvar gibi suyu kesmesin; duvar/zemin/mobilya kessin
+	for (TActorIterator<AFireActor> FireIt(GetWorld()); FireIt; ++FireIt)
+	{
+		TraceParams.AddIgnoredActor(*FireIt);
+	}
+
+	TArray<FVector> ArcPoints;
+	ArcPoints.Reserve(Steps + 1);
+	ArcPoints.Add(Start);
+
+	FVector PrevPt = Start;
+	FVector ImpactPoint = Start + AimDir * EffectiveRange;
+	FVector ImpactNormal = FVector::UpVector;
+	bool bHitObstacle = false;
+
+	for (int32 s = 1; s <= Steps; ++s)
+	{
+		const float T = StepDt * static_cast<float>(s);
+		const FVector NextPt = Start + (AimDir * LaunchSpeed * T) + FVector(0.0f, 0.0f, 0.5f * GravityZ * T * T);
+
+		FHitResult Hit;
+		if (GetWorld()->LineTraceSingleByChannel(Hit, PrevPt, NextPt, ECC_Visibility, TraceParams))
+		{
+			ImpactPoint = Hit.ImpactPoint;
+			ImpactNormal = Hit.ImpactNormal.IsNearlyZero() ? FVector::UpVector : Hit.ImpactNormal;
+			ArcPoints.Add(ImpactPoint);
+			bHitObstacle = true;
+			break;
+		}
+
+		ArcPoints.Add(NextPt);
+		PrevPt = NextPt;
+		ImpactPoint = NextPt;
+	}
+
+	LastImpactLocation = ImpactPoint;
+	LastImpactNormal = ImpactNormal;
+	bHasValidImpact = bHitObstacle;
+
+	// 3. 3D Parabolik Akışkan Hüzmesi, Sıçrama VFX & Yüzey Islaklık/Köpük Decali
+	UpdateSprayStreamVisual(ArcPoints, PressureFactor, DeltaTime);
+
+	if (ImpactSplashNiagaraComponent)
+	{
+		if (bHitObstacle)
+		{
+			ImpactSplashNiagaraComponent->SetWorldLocation(ImpactPoint + ImpactNormal * 4.0f);
+			ImpactSplashNiagaraComponent->SetWorldRotation(FQuat::FindBetweenNormals(FVector::UpVector, ImpactNormal));
+			if (!ImpactSplashNiagaraComponent->IsActive())
+			{
+				ImpactSplashNiagaraComponent->Activate(true);
+			}
+		}
+		else if (ImpactSplashNiagaraComponent->IsActive())
+		{
+			ImpactSplashNiagaraComponent->Deactivate();
+		}
+	}
+
+	if (bHitObstacle)
+	{
+		SpawnSurfaceReactionDecal(ImpactPoint, ImpactNormal);
+	}
+
+	// Opsiyonel debug çizimi (varsayılan kapalı)
+	if (bShowDebugSprayArc)
+	{
+		for (int32 i = 0; i + 1 < ArcPoints.Num(); ++i)
+		{
+			DrawDebugLine(GetWorld(), ArcPoints[i], ArcPoints[i + 1], FColor::Cyan, false, 0.05f, 0, 3.0f);
+		}
+	}
+
+	// 4. Yüksek Basınçlı Nozul Geri Tepmesi (Sis perdesinde geri tepme daha yumuşak)
+	ApplyNozzleRecoil(AimDir, bIsFogMode ? (PressureFactor * 0.45f) : PressureFactor, DeltaTime);
 
 	if (GEngine)
 	{
 		const FString AgentLabel = UFireClassificationDataAsset::GetAgentShortName(AgentType);
+		const FString PatternLabel = bIsFogMode ? TEXT("SİS PERDESİ") : TEXT("DÜZ TAZYİK");
 		const FString Unit = (AgentType == EExtinguisherAgentType::DryChemicalPowder) ? TEXT("kg") : TEXT("L");
 		GEngine->AddOnScreenDebugMessage(2, 0.1f, PressureFactor < 0.7f ? FColor::Orange : FColor::Cyan,
-			FString::Printf(TEXT("💧 [%s | %.1f Bar] Kalan: %.0f / %.0f %s (Etki: %%%.0f)"),
-				*AgentLabel, CurrentPressureBar, GetActiveAgentCapacity(), GetActiveAgentMaxCapacity(), *Unit, PressureFactor * 100.0f));
+			FString::Printf(TEXT("💧 [%s | %s | %.1f Bar] Kalan: %.0f / %.0f %s (Etki: %%%.0f)"),
+				*AgentLabel, *PatternLabel, CurrentPressureBar, GetActiveAgentCapacity(), GetActiveAgentMaxCapacity(), *Unit, PressureFactor * 100.0f));
 	}
 
-	// 2. Koni İçindeki Yangın Odaklarını Bul ve Seçili Madde ile Müdahale Et
-	const FVector Forward2D = FVector(Forward.X, Forward.Y, 0.0f).GetSafeNormal();
+	// 5. Engellenmemiş Balistik Yay Boyunca Yangın Odaklarını Bul ve Müdahale Et (Duvar arkasını SÖNDÜRMEZ!)
+	//    Not: SİS PERDESİ modunda kapalı kapıya sıkıldığında kapı arkasındaki sıcak gazları soğutup Backdraft riskini giderir!
+	const float HitTubeRadius = bIsFogMode ? 245.0f : ((AgentType == EExtinguisherAgentType::Water) ? 145.0f : 185.0f);
 	for (TActorIterator<AFireActor> It(GetWorld()); It; ++It)
 	{
 		AFireActor* Fire = *It;
-		if (Fire && !Fire->IsExtinguished())
+		if (!Fire || Fire->IsExtinguished())
 		{
-			const FVector ToFire = Fire->GetActorLocation() - Start;
-			const float Distance = ToFire.Size();
-			const float Dist2D = FVector::Dist2D(Fire->GetActorLocation(), Start);
+			continue;
+		}
 
-			if (Distance <= EffectiveRange + 220.0f)
+		// Sis perdesi ile sıcak kapı / tavan gazı soğutma (Backdraft engelleme)
+		if (bIsFogMode && bHitObstacle && Fire->bIsEnclosedRoom && FVector::Dist(ImpactPoint, Fire->GetActorLocation()) < 580.0f)
+		{
+			Fire->CoolHotGasesWithFog(DeltaTime);
+		}
+
+		const FVector FirePos = Fire->GetActorLocation() + FVector(0.0f, 0.0f, 35.0f);
+		bool bFireHitByArc = false;
+
+		for (int32 i = 0; i + 1 < ArcPoints.Num(); ++i)
+		{
+			const FVector ClosestPt = FMath::ClosestPointOnSegment(FirePos, ArcPoints[i], ArcPoints[i + 1]);
+			const float DistToJet = FVector::Dist(FirePos, ClosestPt);
+			if (DistToJet <= HitTubeRadius)
 			{
-				const FVector DirToFire = ToFire.GetSafeNormal();
-				const FVector DirToFire2D = FVector(ToFire.X, ToFire.Y, 0.0f).GetSafeNormal();
-				const float Dot3D = FVector::DotProduct(Forward, DirToFire);
-				const float Dot2D = FVector::DotProduct(Forward2D, DirToFire2D);
-
-				const bool bInCone = (Dot3D > 0.70f) || (Dot2D > 0.74f && FMath::Abs(ToFire.Z) < 280.0f) || (Dist2D < 260.0f && Dot2D > 0.40f);
-				if (bInCone)
+				// Ek güvenlik: ClosestPt ile Fire arasında kalın duvar var mı?
+				FHitResult WallCheck;
+				if (!GetWorld()->LineTraceSingleByChannel(WallCheck, ClosestPt, FirePos, ECC_Visibility, TraceParams) ||
+					FVector::Dist(WallCheck.ImpactPoint, FirePos) < 95.0f)
 				{
-					Fire->ApplyExtinguishAgent(AgentType, EffectivePower, DeltaTime);
+					bFireHitByArc = true;
+					break;
 				}
+			}
+		}
+
+		if (bFireHitByArc)
+		{
+			Fire->ApplyExtinguishAgent(AgentType, EffectivePower, DeltaTime);
+			if (bIsFogMode)
+			{
+				Fire->CoolHotGasesWithFog(DeltaTime * 1.4f);
 			}
 		}
 	}
 
-	// 3. Orman Yangını Hattı (Firebreak) & Yanan Hayvanları Söndürme
+	// 6. Ön Islatma / Soğutma: Çarpma noktası civarındaki yanıcı mobilyaların sıcaklığını düşür (Exposure Protection)
 	if (AgentType == EExtinguisherAgentType::Water || AgentType == EExtinguisherAgentType::Foam)
 	{
+		TArray<FOverlapResult> Overlaps;
+		FCollisionObjectQueryParams ObjParams;
+		ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+		ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		if (GetWorld()->OverlapMultiByObjectType(Overlaps, ImpactPoint, FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(220.0f)))
+		{
+			for (const FOverlapResult& Ov : Overlaps)
+			{
+				if (AActor* HitAct = Ov.GetActor())
+				{
+					if (UFlammableComponent* Flam = HitAct->FindComponentByClass<UFlammableComponent>())
+					{
+						Flam->CurrentTemperature = FMath::Max(Flam->AmbientTemperature, Flam->CurrentTemperature - 140.0f * DeltaTime);
+					}
+				}
+			}
+		}
+
+		// 7. Orman Yangını Hattı (Firebreak) & Yanan Hayvanları Söndürme (gerçek çarpma noktasında!)
 		for (TActorIterator<AWildfireWindController> WindIt(GetWorld()); WindIt; ++WindIt)
 		{
-			const FVector WetTarget = Start + Forward * FMath::Min(EffectiveRange * 0.55f, 520.0f);
-			WindIt->WetGroundAtLocation(WetTarget, 0.55f * DeltaTime, 280.0f);
+			WindIt->WetGroundAtLocation(ImpactPoint, 0.70f * DeltaTime, 280.0f);
 			break;
 		}
 
 		for (TActorIterator<AForestAnimalActor> AnimIt(GetWorld()); AnimIt; ++AnimIt)
 		{
-			if (AnimIt->bIsOnFire && FVector::Dist(AnimIt->GetActorLocation(), Start) <= EffectiveRange + 220.0f)
+			if (AnimIt->bIsOnFire)
 			{
-				const FVector DirToAnim = (AnimIt->GetActorLocation() - Start).GetSafeNormal2D();
-				if (FVector::DotProduct(Forward2D, DirToAnim) > 0.62f)
+				for (int32 i = 0; i + 1 < ArcPoints.Num(); ++i)
 				{
-					AnimIt->ExtinguishAnimalFire(EffectivePower, DeltaTime);
+					const FVector ClosestPt = FMath::ClosestPointOnSegment(AnimIt->GetActorLocation(), ArcPoints[i], ArcPoints[i + 1]);
+					if (FVector::Dist(AnimIt->GetActorLocation(), ClosestPt) <= HitTubeRadius + 40.0f)
+					{
+						AnimIt->ExtinguishAnimalFire(EffectivePower, DeltaTime);
+						break;
+					}
 				}
 			}
 		}

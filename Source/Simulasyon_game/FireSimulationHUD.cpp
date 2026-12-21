@@ -5,6 +5,7 @@
 #include "ImageUtils.h"
 #include "Misc/Paths.h"
 #include "Engine/Texture2D.h"
+#include "TextureResource.h"
 #include "FireMissionManager.h"
 #include "FirefighterCharacter.h"
 #include "FireExtinguisher.h"
@@ -13,6 +14,8 @@
 #include "FireAudioHelper.h"
 #include "FireTruckVehicle.h"
 #include "FireStationPole.h"
+#include "BreachDoorActor.h"
+#include "FireGearLockerActor.h"
 #include "EmergencyMedKitActor.h"
 #include "FireScenarioManager.h"
 #include "FireSimGameInstance.h"
@@ -25,6 +28,33 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+
+namespace
+{
+	// Unreal Canvas varsayılan fontunda eksik olan emoji karakterlerini (□□) temizler, Türkçe harfleri (ÇĞİÖŞÜçğıöşü) korur
+	FString SanitizeHUDText(const FString& In)
+	{
+		FString Out;
+		Out.Reserve(In.Len());
+		for (int32 i = 0; i < In.Len(); ++i)
+		{
+			const TCHAR Ch = In[i];
+			const uint32 Code = static_cast<uint32>(Ch);
+			if (Code == 0x2013 || Code == 0x2014) { Out.AppendChar(TEXT('-')); continue; }
+			if (Code == 0x2022) { Out.AppendChar(TEXT('|')); continue; }
+			if (Code == 0x2192 || Code == 0x279C) { Out.Append(TEXT(">>")); continue; }
+			if (Code == 0x2713 || Code == 0x2714) { Out.Append(TEXT("[OK]")); continue; }
+			if (Code == 0x26A0) { Out.Append(TEXT("[!]")); continue; }
+			// Standart ASCII + Latin-1 (ÇÖÜçöü°) + Latin Extended-A (ĞğİıŞş)
+			if ((Code >= 0x0020 && Code <= 0x007E) || (Code >= 0x00A0 && Code <= 0x017F))
+			{
+				Out.AppendChar(Ch);
+			}
+		}
+		Out.TrimStartAndEndInline();
+		return Out;
+	}
+}
 
 AFireSimulationHUD::AFireSimulationHUD()
 {
@@ -78,53 +108,78 @@ void AFireSimulationHUD::DrawHUD()
 	}
 	else
 	{
+		// Unreal ham sol-üst debug yazılarını (AddOnScreenDebugMessage) oyun içi HUD üstüne binmemesi için sustur
+		if (GEngine)
+		{
+			GEngine->bEnableOnScreenDebugMessages = false;
+		}
+
 		DrawInGameOverlay(Manager);
 		DrawPriorityAndGuidanceOverlay(Manager);
 
-		// AŞAMA 2: Merkez İhbar Kartı (Sinematik sonrası 9 sn) & Olay Yeri Varış Bildirimi (5.5 sn)
+		// Sağ/Orta Üst Alan: Sol sütunun (X: 16..436) kesinlikle SAĞINDA başlar — ASLA çakışmaz!
+		const float RightZoneX = 452.0f;
+		const float RightZoneW = FMath::Max(420.0f, Canvas->SizeX - RightZoneX - 18.0f);
+		float NextStackY = 14.0f;
+
+		// AŞAMA 2: Merkez İhbar Kartı veya Olay Yeri Varış Bildirimi (Yalnızca aktifse üst slotu kullanır)
 		if (Manager->DispatchCardTimer > 0.0f && GEngine)
 		{
 			UFont* MF = GEngine->GetMediumFont();
 			UFont* SF = GEngine->GetSmallFont();
-			const float CW = 740.0f, CH = 98.0f;
-			const float CX = (Canvas->SizeX - CW) * 0.5f, CY = 26.0f;
+			const float CW = FMath::Min(760.0f, RightZoneW);
+			const float CH = 86.0f;
+			const float CX = RightZoneX;
+			const float CY = NextStackY;
 			DrawRect(FLinearColor(0.03f, 0.05f, 0.09f, 0.94f), CX, CY, CW, CH);
-			DrawRect(FLinearColor(1.0f, 0.35f, 0.08f, 0.98f), CX, CY, CW, 4.0f);
+			DrawRect(FLinearColor(1.0f, 0.35f, 0.08f, 0.98f), CX, CY, CW, 3.5f);
 			const FString ClassTag = UFireClassificationDataAsset::GetFireClassShortName(Manager->ActiveFireClass);
-			FCanvasTextItem D1(FVector2D(CX + 18.0f, CY + 10.0f), FText::FromString(FString::Printf(TEXT("📻 MERKEZ İHBARI  |  %s  [%s]"), *Manager->GetScenarioDisplayName().ToUpper(), *ClassTag)), MF, FLinearColor(1.0f, 0.78f, 0.22f));
+			FCanvasTextItem D1(FVector2D(CX + 14.0f, CY + 8.0f), FText::FromString(FString::Printf(TEXT("[TELSIZ] MERKEZ IHBARI  |  %s  [%s]"), *Manager->GetScenarioDisplayName().ToUpper(), *ClassTag)), SF, FLinearColor(1.0f, 0.78f, 0.22f));
 			Canvas->DrawItem(D1);
-			const FString D2Str = !Manager->ActiveDispatchMessage.IsEmpty() ? Manager->ActiveDispatchMessage : TEXT("İtfaiye aracına binin ([E]) ve yeşil yönlendirme oklarını takip ederek olay yerine intikal edin!");
-			FCanvasTextItem D2(FVector2D(CX + 18.0f, CY + 40.0f), FText::FromString(D2Str), SF, FLinearColor(0.90f, 0.95f, 1.0f));
+			const FString D2Str = !Manager->ActiveDispatchMessage.IsEmpty()
+				? SanitizeHUDText(Manager->ActiveDispatchMessage)
+				: TEXT("Itfaiye aracina binin ([E]) ve yesil yonlendirme oklarini takip ederek olay yerine intikal edin!");
+			FCanvasTextItem D2(FVector2D(CX + 14.0f, CY + 32.0f), FText::FromString(D2Str), SF, FLinearColor(0.90f, 0.95f, 1.0f));
 			Canvas->DrawItem(D2);
 			if (!Manager->ActiveIncidentClassDescription.IsEmpty())
 			{
-				FCanvasTextItem D3(FVector2D(CX + 18.0f, CY + 66.0f), FText::FromString(FString::Printf(TEXT("🔥 İHBAR SINIFI: %s"), *Manager->ActiveIncidentClassDescription)), SF, FLinearColor(1.0f, 0.65f, 0.25f));
+				FCanvasTextItem D3(FVector2D(CX + 14.0f, CY + 56.0f), FText::FromString(FString::Printf(TEXT("IHBAR SINIFI: %s"), *SanitizeHUDText(Manager->ActiveIncidentClassDescription))), SF, FLinearColor(1.0f, 0.65f, 0.25f));
 				Canvas->DrawItem(D3);
 			}
+			NextStackY = CY + CH + 8.0f;
 		}
 		else if (Manager->ArrivalBannerTimer > 0.0f && GEngine)
 		{
-			UFont* MF = GEngine->GetMediumFont();
-			const float CW = 560.0f, CH = 52.0f;
-			const float CX = (Canvas->SizeX - CW) * 0.5f, CY = 28.0f;
+			UFont* SF = GEngine->GetSmallFont();
+			const float CW = FMath::Min(620.0f, RightZoneW);
+			const float CH = 42.0f;
+			const float CX = RightZoneX;
+			const float CY = NextStackY;
 			DrawRect(FLinearColor(0.03f, 0.14f, 0.08f, 0.95f), CX, CY, CW, CH);
 			DrawRect(FLinearColor(0.20f, 1.0f, 0.48f, 0.98f), CX, CY, CW, 3.0f);
-			FCanvasTextItem A1(FVector2D(CX + 22.0f, CY + 14.0f), FText::FromString(TEXT("✅ OLAY YERİNE ULAŞILDI — OPERASYON BAŞLADI!")), MF, FLinearColor(0.35f, 1.0f, 0.60f));
+			FCanvasTextItem A1(FVector2D(CX + 16.0f, CY + 12.0f), FText::FromString(TEXT("[OK] OLAY YERINE ULASILDI - OPERASYON BASLADI!")), SF, FLinearColor(0.35f, 1.0f, 0.60f));
 			Canvas->DrawItem(A1);
+			NextStackY = CY + CH + 8.0f;
+		}
+		else if (Manager->GuidanceLevelIndex < 2)
+		{
+			// Eylem Rehber Bandı (DrawPriorityAndGuidanceOverlay içinde Y=14..78 arası çiziliyor)
+			NextStackY = 86.0f;
 		}
 
-		// AŞAMA 1: Yanlış Söndürme Maddesi / Tehlikeli Reaksiyon Uyarı Bandı
+		// AŞAMA 1: Yanlış Söndürme Maddesi / Tehlikeli Reaksiyon Uyarı Bandı (Üst bandın hemen altında, sıfır çakışma!)
 		if (Manager->HUDWarningTimer > 0.0f && !Manager->HUDWarningMessage.IsEmpty() && GEngine)
 		{
-			UFont* MF = GEngine->GetMediumFont();
-			const float WW = 780.0f, WH = 54.0f;
-			const float WX = (Canvas->SizeX - WW) * 0.5f;
-			const float WY = (Manager->DispatchCardTimer > 0.0f) ? 134.0f : 92.0f;
+			UFont* SF = GEngine->GetSmallFont();
+			const float WW = FMath::Min(760.0f, RightZoneW);
+			const float WH = 40.0f;
+			const float WX = RightZoneX;
+			const float WY = NextStackY;
 			const float Pulse = 0.72f + 0.28f * FMath::Sin(GetWorld()->GetTimeSeconds() * 10.0f);
 			DrawRect(FLinearColor(0.22f * Pulse, 0.02f, 0.02f, 0.95f), WX, WY, WW, WH);
-			DrawRect(Manager->HUDWarningColor, WX, WY, WW, 4.0f);
-			DrawRect(Manager->HUDWarningColor, WX, WY + WH - 3.0f, WW, 3.0f);
-			FCanvasTextItem WItem(FVector2D(WX + 18.0f, WY + 16.0f), FText::FromString(FString::Printf(TEXT("⚠️ %s"), *Manager->HUDWarningMessage)), MF, FLinearColor(1.0f, 0.92f, 0.75f));
+			DrawRect(Manager->HUDWarningColor, WX, WY, WW, 3.0f);
+			DrawRect(Manager->HUDWarningColor, WX, WY + WH - 2.0f, WW, 2.0f);
+			FCanvasTextItem WItem(FVector2D(WX + 14.0f, WY + 11.0f), FText::FromString(FString::Printf(TEXT("[!] %s"), *SanitizeHUDText(Manager->HUDWarningMessage))), SF, FLinearColor(1.0f, 0.92f, 0.75f));
 			Canvas->DrawItem(WItem);
 		}
 
@@ -136,6 +191,19 @@ void AFireSimulationHUD::DrawHUD()
 		{
 			if (AFirefighterCharacter* Firefighter = Cast<AFirefighterCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0)))
 			{
+				// Su sıcak aleve çarpınca oluşan anlık beyaz sıcak buhar görüş perdesi (Steam Conversion)
+				if (Firefighter->SteamVeilIntensity > 0.02f)
+				{
+					const float SteamAlpha = FMath::Clamp(Firefighter->SteamVeilIntensity * 0.42f, 0.0f, 0.42f);
+					DrawRect(FLinearColor(0.92f, 0.95f, 0.98f, SteamAlpha), 0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY);
+				}
+
+				// SCBA Kask Vizörü, Buğulanma/İs Katmanı & PASS Alarmı (Aşama 3)
+				if (!Firefighter->bIsSleepingInBed)
+				{
+					DrawSCBAVisorOverlay(Firefighter);
+				}
+
 				if (Firefighter->bIsThermalVisionActive)
 				{
 					DrawThermalOverlay(Firefighter);
@@ -159,8 +227,8 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : MedFont;
 	if (!MedFont) return;
 
-	const float DashW = 720.0f;
-	const float DashH = 128.0f;
+	const float DashW = 760.0f;
+	const float DashH = 148.0f;
 	const float DashX = (Canvas->SizeX - DashW) * 0.5f;
 	const float DashY = Canvas->SizeY - DashH - 22.0f;
 
@@ -171,7 +239,7 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 	// Hız göstergesi & Dinamik Renk
 	const float SpeedKmH = Truck->GetSpeedKmH();
 	const FLinearColor SpeedColor = (SpeedKmH > 1.0f) ? FLinearColor(0.2f, 0.95f, 0.4f) : FLinearColor(1.0f, 0.85f, 0.2f);
-	const FString SpeedText = FString::Printf(TEXT("🚒 HIZ: %.0f KM/S"), SpeedKmH);
+	const FString SpeedText = FString::Printf(TEXT("HIZ: %.0f KM/S"), SpeedKmH);
 	FCanvasTextItem SpeedItem(FVector2D(DashX + 22.0f, DashY + 10.0f), FText::FromString(SpeedText), LargeFont ? LargeFont : MedFont, SpeedColor);
 	Canvas->DrawItem(SpeedItem);
 
@@ -188,12 +256,12 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 	}
 
 	// Kamera durumu (C Tuşu)
-	const FString CamText = Truck->bIsHoodCamActive ? TEXT("🎥 KAMERA: KOKPİT [C]") : TEXT("🎥 KAMERA: DIŞ TAKİP [C]");
+	const FString CamText = Truck->bIsHoodCamActive ? TEXT("KAMERA: KOKPIT [C]") : TEXT("KAMERA: DIS TAKIP [C]");
 	FCanvasTextItem CamItem(FVector2D(DashX + 240.0f, DashY + 14.0f), FText::FromString(CamText), MedFont, FLinearColor(0.25f, 0.85f, 1.0f));
 	Canvas->DrawItem(CamItem);
 
 	// Siren durumu (H Tuşu)
-	const FString SirenText = Truck->bSirensActive ? TEXT("🚨 SİREN: AÇIK [H]") : TEXT("🚨 SİREN: KAPALI [H]");
+	const FString SirenText = Truck->bSirensActive ? TEXT("SIREN: ACIK [H]") : TEXT("SIREN: KAPALI [H]");
 	FCanvasTextItem SirenItem(FVector2D(DashX + DashW - 200.0f, DashY + 14.0f), FText::FromString(SirenText), MedFont, Truck->bSirensActive ? FLinearColor(0.2f, 0.95f, 0.4f) : FLinearColor(0.6f, 0.6f, 0.6f));
 	Canvas->DrawItem(SirenItem);
 
@@ -207,13 +275,13 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 		break;
 	}
 	const FString NavText = bArrived
-		? TEXT("✅ OLAY YERİNE ULAŞILDI! [E] Araçtan İn  |  [R] Hortum Çek  |  [K] Merdiven İndir")
-		: FString::Printf(TEXT("🧭 OLAY YERİNE MESAFE: %.0f m  —  Yeşil yönlendirme oklarını takip edin!"), DistMeters);
+		? TEXT("[OK] OLAY YERINE ULASILDI! [E] Aractan In | [R] Hortum Cek | [K] Merdiven Indir")
+		: FString::Printf(TEXT("[GPS] OLAY YERINE MESAFE: %.0f m - Yesil yonlendirme oklarini takip edin!"), DistMeters);
 	FCanvasTextItem NavItem(FVector2D(DashX + 22.0f, DashY + 52.0f), FText::FromString(NavText), SmallFont, bArrived ? FLinearColor(0.25f, 1.0f, 0.55f) : FLinearColor(0.35f, 0.9f, 1.0f));
 	Canvas->DrawItem(NavItem);
 
 	// Kontroller
-	const FString CtrlText = TEXT("👉 W/↑: İleri (Gaz)  |  S/↓: Geri/Fren  |  A: Sola Dön  |  D: Sağa Dön  |  C: Kamera  |  E: İn");
+	const FString CtrlText = TEXT("W: Ileri (Gaz) | S: Geri/Fren | A: Sola Don | D: Saga Don | C: Kamera | E: In");
 	FCanvasTextItem CtrlItem(FVector2D(DashX + 22.0f, DashY + 76.0f), FText::FromString(CtrlText), SmallFont, FLinearColor(0.85f, 0.92f, 0.98f));
 	Canvas->DrawItem(CtrlItem);
 
@@ -227,11 +295,20 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 	DrawRect(FLinearColor(0.10f, 0.14f, 0.20f, 0.9f), DashX + 152.0f, TankY + 2.0f, TankBarW, TankBarH);
 	DrawRect(FLinearColor(0.20f, 0.72f, 1.0f, 0.98f), DashX + 152.0f, TankY + 2.0f, TankBarW * Truck->GetWaterTankRatio(), TankBarH);
 
-	// Köpük tankı
-	FCanvasTextItem FmLbl(FVector2D(DashX + 355.0f, TankY - 2.0f), FText::FromString(FString::Printf(TEXT("KÖPÜK TANKI: %.0fL"), Truck->CurrentFoamTankLiters)), SmallFont, FLinearColor(1.0f, 0.96f, 0.72f));
+	// Köpük tankı + Tank Ağırlığı / Pompa & Hidrant Durumu (Aşama 4)
+	FCanvasTextItem FmLbl(FVector2D(DashX + 355.0f, TankY - 2.0f), FText::FromString(FString::Printf(TEXT("KOPUK TANKI: %.0fL"), Truck->CurrentFoamTankLiters)), SmallFont, FLinearColor(1.0f, 0.96f, 0.72f));
 	Canvas->DrawItem(FmLbl);
 	DrawRect(FLinearColor(0.10f, 0.14f, 0.20f, 0.9f), DashX + 510.0f, TankY + 2.0f, TankBarW, TankBarH);
 	DrawRect(FLinearColor(0.98f, 0.94f, 0.65f, 0.98f), DashX + 510.0f, TankY + 2.0f, TankBarW * Truck->GetFoamTankRatio(), TankBarH);
+
+	const FString PumpHydrantLine = FString::Printf(
+		TEXT("SIVI YUKU: %.2f Ton | POMPA: %.0f Bar [P] | HIDRANT: %s [U]"),
+		Truck->GetLiquidLoadTons(),
+		Truck->PumpPressureBar,
+		Truck->bConnectedToHydrant ? TEXT("BAGLI (+120 L/sn)") : TEXT("BAGLI DEGIL"));
+	FCanvasTextItem PHItem(FVector2D(DashX + 22.0f, DashY + 122.0f), FText::FromString(PumpHydrantLine), SmallFont,
+		Truck->bConnectedToHydrant ? FLinearColor(0.28f, 0.98f, 0.55f) : FLinearColor(0.76f, 0.84f, 0.92f));
+	Canvas->DrawItem(PHItem);
 }
 
 void AFireSimulationHUD::EnsureUITexturesLoaded()
@@ -257,6 +334,8 @@ void AFireSimulationHUD::EnsureUITexturesLoaded()
 	TexBtnRed = LoadUI(TEXT("UI_Btn_Red.png"));
 	TexSurvivalCard = LoadUI(TEXT("UI_Card_Survival.png"));
 	TexMedicalCard = LoadUI(TEXT("UI_Card_Medical.png"));
+	TexSCBAVisor = LoadObject<UTexture2D>(nullptr, TEXT("/Game/FireSimulation/UI/T_SCBA_VisorOverlay.T_SCBA_VisorOverlay"));
+	TexVisorCondensation = LoadObject<UTexture2D>(nullptr, TEXT("/Game/FireSimulation/UI/T_Visor_Condensation.T_Visor_Condensation"));
 }
 
 void AFireSimulationHUD::DrawUITexture(UTexture2D* Tex, float X, float Y, float W, float H, const FLinearColor& Tint)
@@ -315,16 +394,19 @@ void AFireSimulationHUD::DrawFirefighterVitals(AFirefighterCharacter* Firefighte
 	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : SmallFont;
 	if (!SmallFont) return;
 
-	const float BoxW = 395.0f;
+	const float BoxW = 420.0f;
 	const float BoxH = 228.0f;
-	const float BoxX = 42.0f;
-	const float BoxY = Canvas->SizeY - BoxH - 26.0f;
+	const float BoxX = 16.0f;
+	const float BoxY = Canvas->SizeY - BoxH - 16.0f;
 
-	// Taktiksel Metalik Komuta Paneli (Referans Görsel 4 stili)
+	// Taktiksel Metalik Komuta Paneli (Referans Görsel 4 stili + Canlı Nabız & Dayanıklılık)
+	const FString TelemetryHeader = FString::Printf(
+		TEXT("112 TELEMETRI | NABIZ: %.0f BPM | ENERJI: %%%.0f"),
+		Firefighter->HeartRateBPM, Firefighter->StaminaPercent);
 	DrawTacticalPanel(BoxX, BoxY, BoxW, BoxH,
-		FLinearColor(0.46f, 0.08f, 0.07f, 0.96f),
+		(Firefighter->HeartRateBPM > 140.0f) ? FLinearColor(0.62f, 0.08f, 0.07f, 0.96f) : FLinearColor(0.46f, 0.08f, 0.07f, 0.96f),
 		FLinearColor(0.95f, 0.24f, 0.16f, 1.0f),
-		TEXT("112 PERSONEL TELEMETRI  |  EKIP-57"), 26.0f);
+		TelemetryHeader, 26.0f);
 
 	auto DrawVitalBar = [&](float RowY, const FString& Label, float Ratio, const FString& ValStr, const FLinearColor& FillColor)
 	{
@@ -387,26 +469,171 @@ void AFireSimulationHUD::DrawFirefighterVitals(AFirefighterCharacter* Firefighte
 	// Alt durum ve tuş şeridi
 	DrawRect(FLinearColor(0.08f, 0.11f, 0.16f, 0.95f), BoxX + 6.0f, BoxY + 178.0f, BoxW - 12.0f, 42.0f);
 	const FString ActiveToolStr = (Firefighter->ActiveTool == EFirefighterTool::FireAxe) ? TEXT("BALTA") : (Firefighter->bHasTruckHose ? TEXT("HORTUM") : TEXT("SERBEST"));
+	const FString PatternStr = (Firefighter->bHasTruckHose && Firefighter->EquippedExtinguisher && Firefighter->EquippedExtinguisher->SprayPattern == ENozzleSprayPattern::FogCone)
+		? TEXT("SIS PERDESI") : TEXT("DUZ TAZYIK");
 	const FString StanceStr = Firefighter->bIsCrouchingLow ? TEXT("EGIK") : TEXT("AYAKTA");
 	const FString ThermalStr = Firefighter->bIsThermalVisionActive ? TEXT("TERMAL: ACIK") : TEXT("TERMAL: KAPALI");
-	const FString GearLine = FString::Printf(TEXT("%s  |  %s  |  %s"), *ActiveToolStr, *StanceStr, *ThermalStr);
+	const FString GearLine = FString::Printf(TEXT("%s (%s)  |  %s  |  %s"), *ActiveToolStr, *PatternStr, *StanceStr, *ThermalStr);
 	FCanvasTextItem GearItem(FVector2D(BoxX + 14.0f, BoxY + 182.0f), FText::FromString(GearLine), SmallFont, FLinearColor(0.98f, 0.86f, 0.25f));
 	Canvas->DrawItem(GearItem);
 
-	const FString HintLine = TEXT("[R] Hortum  [Q/B] Madde  [2] Balta  [3/N] Termal  [G] Telsiz");
+	const FString HintLine = TEXT("[R] Hortum [Q] Madde [X/Tek.] Jet/Sis [T] Kapi Isi [2] Balta [3] Termal");
 	FCanvasTextItem HintItem(FVector2D(BoxX + 14.0f, BoxY + 200.0f), FText::FromString(HintLine), SmallFont, FLinearColor(0.68f, 0.78f, 0.88f));
 	Canvas->DrawItem(HintItem);
 
-	// Aktif Telsiz Mesajı Bandı
+	// Kapı Isı Testi Bakış İpucu & Sonuç Bandı (Ekran Ortası Altı)
+	if (Firefighter->DoorHeatCheckTimer > 0.0f && !Firefighter->DoorHeatCheckMessage.IsEmpty())
+	{
+		const float DW = 660.0f;
+		const float DH = 38.0f;
+		const float DX = FMath::Max(452.0f, (Canvas->SizeX - DW) * 0.5f);
+		const float DY = Canvas->SizeY * 0.62f;
+		DrawTacticalPanel(DX, DY, DW, DH, FLinearColor(0.06f, 0.09f, 0.14f, 0.94f), Firefighter->DoorHeatCheckColor);
+		FCanvasTextItem DItem(FVector2D(DX + 16.0f, DY + 10.0f), FText::FromString(SanitizeHUDText(Firefighter->DoorHeatCheckMessage)), SmallFont, Firefighter->DoorHeatCheckColor);
+		Canvas->DrawItem(DItem);
+	}
+	else if (Firefighter->bIsLookingAtClosedDoor)
+	{
+		const float PW = 330.0f;
+		const float PH = 30.0f;
+		const float PX = FMath::Max(452.0f, (Canvas->SizeX - PW) * 0.5f);
+		const float PY = Canvas->SizeY * 0.56f;
+		DrawRect(FLinearColor(0.05f, 0.09f, 0.14f, 0.86f), PX, PY, PW, PH);
+		DrawRect(FLinearColor(0.95f, 0.65f, 0.15f, 0.95f), PX, PY, 4.0f, PH);
+		FCanvasTextItem PromptTxt(FVector2D(PX + 14.0f, PY + 7.0f),
+			FText::FromString(TEXT("[T] KAPI ISI TESTI | [2] BALTA ILE KIR")), SmallFont, FLinearColor(0.98f, 0.92f, 0.72f));
+		Canvas->DrawItem(PromptTxt);
+	}
+
+	// Hortum Kıvrılma (Kink) & Köz Soğutma (Overhaul) Uyarı Rozetleri
+	float BadgeY = BoxY - 30.0f;
+	if (Firefighter->bIsHoseKinked)
+	{
+		DrawRect(FLinearColor(0.82f, 0.34f, 0.04f, 0.92f), BoxX, BadgeY, BoxW, 24.0f);
+		FCanvasTextItem KinkTxt(FVector2D(BoxX + 12.0f, BadgeY + 4.0f),
+			FText::FromString(TEXT("[!] HORTUM KIVRILDI - BASINC DUSTU! Acinizi duzeltin.")), SmallFont, FLinearColor::White);
+		Canvas->DrawItem(KinkTxt);
+		BadgeY -= 28.0f;
+	}
+
+	if (GetWorld())
+	{
+		int32 SmolderingCount = 0;
+		for (TActorIterator<AFireActor> FIt(GetWorld()); FIt; ++FIt)
+		{
+			if (FIt->IsSmoldering())
+			{
+				SmolderingCount++;
+			}
+		}
+		if (SmolderingCount > 0)
+		{
+			DrawRect(FLinearColor(0.75f, 0.25f, 0.02f, 0.92f), BoxX, BadgeY, BoxW, 24.0f);
+			FCanvasTextItem SmoldTxt(FVector2D(BoxX + 12.0f, BadgeY + 4.0f),
+				FText::FromString(FString::Printf(TEXT("[KOZ] SOGUTMA GEREKLI: %d odak (Yeniden tutusabilir!)"), SmolderingCount)),
+				SmallFont, FLinearColor(1.0f, 0.94f, 0.78f));
+			Canvas->DrawItem(SmoldTxt);
+			BadgeY -= 28.0f;
+		}
+
+		// Yapısal Bütünlük Düşüşü & Kimyasal BLEVE Basınç Uyarı Çubukları
+		for (TActorIterator<AFireMissionManager> MIt(GetWorld()); MIt; ++MIt)
+		{
+			if (MIt->StructuralIntegrityPercent < 88.0f)
+			{
+				const FLinearColor IntCol = (MIt->StructuralIntegrityPercent < 45.0f)
+					? FLinearColor(0.85f, 0.14f, 0.08f, 0.94f)
+					: FLinearColor(0.72f, 0.42f, 0.06f, 0.92f);
+				DrawRect(IntCol, BoxX, BadgeY, BoxW, 24.0f);
+				FCanvasTextItem IntTxt(FVector2D(BoxX + 12.0f, BadgeY + 4.0f),
+					FText::FromString(FString::Printf(TEXT("[!] YAPISAL BUTUNLUK: %%%.0f (Tavan cokme riski!)"), MIt->StructuralIntegrityPercent)),
+					SmallFont, FLinearColor::White);
+				Canvas->DrawItem(IntTxt);
+				BadgeY -= 28.0f;
+			}
+			if (MIt->BLEVEPressurePercent >= 35.0f)
+			{
+				const FLinearColor BCol = (MIt->BLEVEPressurePercent >= 70.0f)
+					? FLinearColor(0.92f, 0.08f, 0.05f, 0.96f)
+					: FLinearColor(0.82f, 0.45f, 0.04f, 0.92f);
+				DrawRect(BCol, BoxX, BadgeY, BoxW, 24.0f);
+				FCanvasTextItem BTxt(FVector2D(BoxX + 12.0f, BadgeY + 4.0f),
+					FText::FromString(FString::Printf(TEXT("[!] BLEVE VARIL BASINCI: %%%.0f (KOPUK/TOZ ILE SOGUT!)"), MIt->BLEVEPressurePercent)),
+					SmallFont, FLinearColor::White);
+				Canvas->DrawItem(BTxt);
+			}
+			break;
+		}
+	}
+
+	// Aktif Telsiz Mesajı Bandı (Sağ bölgede üst bantların altında, sıfır çakışma)
 	if (Firefighter->RadioMessageTimer > 0.0f && !Firefighter->LastRadioMessage.IsEmpty())
 	{
-		const float RadW = 680.0f;
-		const float RadH = 38.0f;
-		const float RadX = (Canvas->SizeX - RadW) * 0.5f;
-		const float RadY = 76.0f;
-		DrawTacticalPanel(RadX, RadY, RadW, RadH, FLinearColor(0.08f, 0.30f, 0.16f, 0.95f), FLinearColor(0.25f, 0.95f, 0.45f, 1.0f));
-		FCanvasTextItem RadItem(FVector2D(RadX + 14.0f, RadY + 10.0f), FText::FromString(Firefighter->LastRadioMessage), SmallFont, FLinearColor(0.55f, 1.0f, 0.65f));
-		Canvas->DrawItem(RadItem);
+		bool bCommanderActive = false;
+		if (GetWorld())
+		{
+			for (TActorIterator<AFireMissionManager> MIt(GetWorld()); MIt; ++MIt)
+			{
+				bCommanderActive = (MIt->CommanderRadioTimer > 0.0f);
+				break;
+			}
+		}
+		if (!bCommanderActive)
+		{
+			const float RadW = FMath::Min(760.0f, Canvas->SizeX - 470.0f);
+			const float RadH = 36.0f;
+			const float RadX = 452.0f;
+			const float RadY = 142.0f;
+			DrawTacticalPanel(RadX, RadY, RadW, RadH, FLinearColor(0.08f, 0.30f, 0.16f, 0.95f), FLinearColor(0.25f, 0.95f, 0.45f, 1.0f));
+			FCanvasTextItem RadItem(FVector2D(RadX + 14.0f, RadY + 10.0f), FText::FromString(SanitizeHUDText(Firefighter->LastRadioMessage)), SmallFont, FLinearColor(0.55f, 1.0f, 0.65f));
+			Canvas->DrawItem(RadItem);
+		}
+	}
+}
+
+void AFireSimulationHUD::DrawSCBAVisorOverlay(AFirefighterCharacter* Firefighter)
+{
+	if (!Canvas || !Firefighter) return;
+	EnsureUITexturesLoaded();
+
+	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
+	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : SmallFont;
+
+	// 1. İnce SCBA Kask Vizörü Çerçevesi (duman/ısı/termal aktifken daha belirgin)
+	const float BaseVisorAlpha = (Firefighter->bIsInSmokeZone || Firefighter->BodyTemperature > 44.0f || Firefighter->bIsThermalVisionActive)
+		? 0.42f : 0.18f;
+	if (TexSCBAVisor)
+	{
+		DrawUITexture(TexSCBAVisor, 0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY, FLinearColor(1.0f, 1.0f, 1.0f, BaseVisorAlpha));
+	}
+
+	// 2. Dinamik Vizör Buğulanması & İs Birikimi: Ekranda leke/siyahlık oluşturmaması için temiz tutuldu
+	// 3. Düşük Oksijende Nefes Ritmiyle Daralan Karanlık Kenar Efekti
+	if (Firefighter->OxygenPercent < 32.0f)
+	{
+		const float TimeNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		const float Pulse = 0.5f + 0.5f * FMath::Sin(TimeNow * 4.5f);
+		const float HypoxiaAlpha = FMath::Clamp((32.0f - Firefighter->OxygenPercent) / 32.0f, 0.0f, 1.0f) * (0.28f + 0.18f * Pulse);
+		DrawRect(FLinearColor(0.04f, 0.0f, 0.0f, HypoxiaAlpha), 0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY * 0.12f);
+		DrawRect(FLinearColor(0.04f, 0.0f, 0.0f, HypoxiaAlpha), 0.0f, Canvas->SizeY * 0.88f, Canvas->SizeX, Canvas->SizeY * 0.12f);
+	}
+
+	// 5. NFPA PASS Güvenlik Alarmı Yanıp Sönen Acil Uyarı Bandı
+	if (Firefighter->bIsPASSAlarmActive && SmallFont)
+	{
+		const float TimeNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		const bool bFlash = (FMath::Fmod(TimeNow, 0.45f) < 0.25f);
+		const float PW = FMath::Min(580.0f, Canvas->SizeX - 480.0f);
+		const float PH = 38.0f;
+		const float PX = 452.0f;
+		const float PY = 180.0f;
+		const FLinearColor BgCol = bFlash ? FLinearColor(0.88f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.32f, 0.04f, 0.04f, 0.92f);
+		DrawRect(BgCol, PX, PY, PW, PH);
+		DrawRect(FLinearColor(1.0f, 0.85f, 0.15f, 1.0f), PX, PY, PW, 3.0f);
+		DrawRect(FLinearColor(1.0f, 0.85f, 0.15f, 1.0f), PX, PY + PH - 3.0f, PW, 3.0f);
+		const FString PassStr = FString::Printf(TEXT("[!] PASS ALARMI AKTIF! %s"), *Firefighter->PASSAlarmReason);
+		FCanvasTextItem PassTxt(FVector2D(PX + 14.0f, PY + 10.0f), FText::FromString(PassStr), SmallFont, FLinearColor::White);
+		Canvas->DrawItem(PassTxt);
 	}
 }
 
@@ -417,44 +644,86 @@ void AFireSimulationHUD::DrawThermalOverlay(AFirefighterCharacter* Firefighter)
 	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
 	if (!SmallFont) return;
 
-	// Termal kamera vizör çerçevesi (mavi-mor termal ton kenar çizgileri)
-	const FLinearColor FrameCol(0.15f, 0.85f, 1.0f, 0.75f);
+	// 1. FLIR Ironbow Vizör Çerçevesi
+	const FLinearColor FrameCol(0.15f, 0.85f, 1.0f, 0.78f);
 	DrawRect(FrameCol, 18.0f, 18.0f, Canvas->SizeX - 36.0f, 2.0f);
 	DrawRect(FrameCol, 18.0f, Canvas->SizeY - 20.0f, Canvas->SizeX - 36.0f, 2.0f);
 
-	const FString Banner = TEXT("📡 TERMAL KAMERA (FLIR MODU) — ISI İMZALARI AKTİF [N / 3: KAPAT]");
-	FCanvasTextItem BanItem(FVector2D((Canvas->SizeX * 0.5f) - 210.0f, 26.0f), FText::FromString(Banner), SmallFont, FLinearColor(0.35f, 0.95f, 1.0f));
+	const FString Banner = TEXT("[TERMAL] FLIR IRONBOW KAMERA - ISI & KOR TARAMASI [N / 3: KAPAT]");
+	FCanvasTextItem BanItem(FVector2D(452.0f, 196.0f), FText::FromString(Banner), SmallFont, FLinearColor(0.35f, 0.95f, 1.0f));
 	Canvas->DrawItem(BanItem);
 
-	// Duman içinden aktif yangın ısı odaklarını ekrana yansıt
+	// 2. Sağ Kenar FLIR Ironbow Renk Sıcaklık Skalası (800°C -> 20°C)
+	const float ScaleX = Canvas->SizeX - 58.0f;
+	const float ScaleY = Canvas->SizeY * 0.30f;
+	const float ScaleW = 18.0f;
+	const float ScaleH = 220.0f;
+	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.85f), ScaleX - 36.0f, ScaleY - 22.0f, 64.0f, ScaleH + 44.0f);
+	const int32 Bands = 22;
+	const float BandH = ScaleH / static_cast<float>(Bands);
+	for (int32 b = 0; b < Bands; ++b)
+	{
+		const float T = 1.0f - (static_cast<float>(b) / static_cast<float>(Bands - 1));
+		FLinearColor Col = (T < 0.5f)
+			? FMath::Lerp(FLinearColor(0.03f, 0.02f, 0.18f, 1.0f), FLinearColor(0.90f, 0.20f, 0.10f, 1.0f), T * 2.0f)
+			: FMath::Lerp(FLinearColor(0.90f, 0.20f, 0.10f, 1.0f), FLinearColor(1.0f, 0.97f, 0.76f, 1.0f), (T - 0.5f) * 2.0f);
+		DrawRect(Col, ScaleX, ScaleY + b * BandH, ScaleW, BandH + 0.5f);
+	}
+	FCanvasTextItem MaxT(FVector2D(ScaleX - 30.0f, ScaleY - 16.0f), FText::FromString(TEXT("800°C")), SmallFont, FLinearColor(1.0f, 0.96f, 0.72f));
+	FCanvasTextItem MidT(FVector2D(ScaleX - 30.0f, ScaleY + ScaleH * 0.48f), FText::FromString(TEXT("350°C")), SmallFont, FLinearColor(1.0f, 0.45f, 0.15f));
+	FCanvasTextItem MinT(FVector2D(ScaleX - 28.0f, ScaleY + ScaleH + 4.0f), FText::FromString(TEXT("20°C")), SmallFont, FLinearColor(0.45f, 0.65f, 1.0f));
+	Canvas->DrawItem(MaxT);
+	Canvas->DrawItem(MidT);
+	Canvas->DrawItem(MinT);
+
+	// 3. Merkez Lazer Nokta Termometresi (Spot Temperature)
+	const float CX = Canvas->SizeX * 0.5f;
+	const float CY = Canvas->SizeY * 0.5f;
+	const FLinearColor SpotCol = (Firefighter->ThermalSpotTemperatureC > 120.0f)
+		? FLinearColor(1.0f, 0.30f, 0.10f)
+		: ((Firefighter->ThermalSpotTemperatureC > 34.0f) ? FLinearColor(1.0f, 0.92f, 0.25f) : FLinearColor(0.45f, 0.90f, 1.0f));
+	DrawRect(SpotCol, CX - 18.0f, CY - 1.0f, 12.0f, 2.0f);
+	DrawRect(SpotCol, CX + 6.0f, CY - 1.0f, 12.0f, 2.0f);
+	DrawRect(SpotCol, CX - 1.0f, CY - 18.0f, 2.0f, 12.0f);
+	DrawRect(SpotCol, CX - 1.0f, CY + 6.0f, 2.0f, 12.0f);
+	FCanvasTextItem SpotTxt(FVector2D(CX + 22.0f, CY - 8.0f),
+		FText::FromString(FString::Printf(TEXT("SPOT: %.1f°C"), Firefighter->ThermalSpotTemperatureC)), SmallFont, SpotCol);
+	Canvas->DrawItem(SpotTxt);
+
+	// 4. Duman içinden aktif yangın & GİZLİ KOR (Smoldering) ısı odaklarını ekrana yansıt
 	for (TActorIterator<AFireActor> It(GetWorld()); It; ++It)
 	{
 		if (It->IsExtinguished()) continue;
 		const float DistM = FVector::Dist(Firefighter->GetActorLocation(), It->GetActorLocation()) * 0.01f;
-		if (DistM > 30.0f) continue;
+		if (DistM > 32.0f) continue;
 
 		const FVector ScreenPos = Canvas->Project(It->GetActorLocation() + FVector(0, 0, 50.0f));
 		if (ScreenPos.Z > 0.0f)
 		{
-			DrawRect(FLinearColor(1.0f, 0.35f, 0.05f, 0.85f), ScreenPos.X - 8.0f, ScreenPos.Y - 8.0f, 16.0f, 16.0f);
-			const FString Tag = FString::Printf(TEXT("🔥 %.0f°C (%.1fm)"), It->TemperatureCelsius, DistM);
-			FCanvasTextItem TagItem(FVector2D(ScreenPos.X + 12.0f, ScreenPos.Y - 8.0f), FText::FromString(Tag), SmallFont, FLinearColor(1.0f, 0.65f, 0.15f));
+			const bool bSmold = It->IsSmoldering();
+			const float TempC = bSmold ? It->EmberHeatCelsius : It->TemperatureCelsius;
+			const FLinearColor BoxCol = bSmold ? FLinearColor(1.0f, 0.55f, 0.08f, 0.92f) : FLinearColor(1.0f, 0.25f, 0.05f, 0.90f);
+			DrawRect(BoxCol, ScreenPos.X - 8.0f, ScreenPos.Y - 8.0f, 16.0f, 16.0f);
+			const FString Tag = bSmold
+				? FString::Printf(TEXT("[KOZ] GIZLI KOR %.0f°C (%.1fm)"), TempC, DistM)
+				: FString::Printf(TEXT("[ISI] %.0f°C (%.1fm)"), TempC, DistM);
+			FCanvasTextItem TagItem(FVector2D(ScreenPos.X + 12.0f, ScreenPos.Y - 8.0f), FText::FromString(Tag), SmallFont, BoxCol);
 			Canvas->DrawItem(TagItem);
 		}
 	}
 
-	// Duman içinden kurtarılmamış sivillerin vücut ısısı imzalarını ekrana yansıt
+	// 5. Duman içinden kurtarılmamış sivillerin vücut ısısı imzalarını ekrana yansıt
 	for (TActorIterator<ACivilianVictim> It(GetWorld()); It; ++It)
 	{
 		if (It->bIsRescued) continue;
 		const float DistM = FVector::Dist(Firefighter->GetActorLocation(), It->GetActorLocation()) * 0.01f;
-		if (DistM > 30.0f) continue;
+		if (DistM > 32.0f) continue;
 
 		const FVector ScreenPos = Canvas->Project(It->GetActorLocation() + FVector(0, 0, 40.0f));
 		if (ScreenPos.Z > 0.0f)
 		{
-			DrawRect(FLinearColor(1.0f, 0.95f, 0.25f, 0.90f), ScreenPos.X - 7.0f, ScreenPos.Y - 7.0f, 14.0f, 14.0f);
-			const FString Tag = FString::Printf(TEXT("🧍 SİVİL [%s] 37°C (%.1fm)"), *It->GetTriageLabel(), DistM);
+			DrawRect(FLinearColor(1.0f, 0.95f, 0.25f, 0.92f), ScreenPos.X - 7.0f, ScreenPos.Y - 7.0f, 14.0f, 14.0f);
+			const FString Tag = FString::Printf(TEXT("[SIVIL] [%s] 37°C (%.1fm)"), *It->GetTriageLabel(), DistM);
 			FCanvasTextItem TagItem(FVector2D(ScreenPos.X + 12.0f, ScreenPos.Y - 8.0f), FText::FromString(Tag), SmallFont, FLinearColor(1.0f, 1.0f, 0.35f));
 			Canvas->DrawItem(TagItem);
 		}
@@ -482,11 +751,11 @@ void AFireSimulationHUD::DrawAudioControls()
 	const bool bMuted = UFireAudioHelper::IsMuted();
 
 	// 2. Başlık ve Yüzde
-	const FString TitleStr = TEXT("🔊 SES AYARLARI (AUDIO CONTROL)");
+	const FString TitleStr = TEXT("SES AYARLARI (AUDIO CONTROL)");
 	FCanvasTextItem TitleItem(FVector2D(BoxX + 14.0f, BoxY + 10.0f), FText::FromString(TitleStr), MedFont, FLinearColor(0.25f, 0.9f, 1.0f));
 	Canvas->DrawItem(TitleItem);
 
-	const FString VolText = bMuted ? TEXT("🔇 SES KAPALI (MUTED)") : FString::Printf(TEXT("Seviye: %%%.0f"), MasterVol * 100.0f);
+	const FString VolText = bMuted ? TEXT("SES KAPALI (MUTED)") : FString::Printf(TEXT("Seviye: %%%.0f"), MasterVol * 100.0f);
 	FCanvasTextItem VolItem(FVector2D(BoxX + BoxW - 145.0f, BoxY + 12.0f), FText::FromString(VolText), SmallFont, bMuted ? FLinearColor(1.0f, 0.35f, 0.35f) : FLinearColor(0.9f, 0.95f, 1.0f));
 	Canvas->DrawItem(VolItem);
 
@@ -546,7 +815,7 @@ void AFireSimulationHUD::DrawAudioControls()
 		UFireAudioHelper::AdjustMasterVolume(+0.1f, GetWorld());
 	});
 
-	DrawButton(BoxX + 209.0f, BtnY, 101.0f, BtnH, bMuted ? TEXT("🔊 AÇ (M)") : TEXT("🔇 MUTE (M)"), bMuted ? FLinearColor(0.48f, 0.15f, 0.15f, 0.95f) : FLinearColor(0.24f, 0.26f, 0.32f, 0.95f), [&]() {
+	DrawButton(BoxX + 209.0f, BtnY, 101.0f, BtnH, bMuted ? TEXT("AC (M)") : TEXT("MUTE (M)"), bMuted ? FLinearColor(0.48f, 0.15f, 0.15f, 0.95f) : FLinearColor(0.24f, 0.26f, 0.32f, 0.95f), [&]() {
 		UFireAudioHelper::ToggleMute(GetWorld());
 	});
 
@@ -595,11 +864,9 @@ void AFireSimulationHUD::DrawInGameOverlay(AFireMissionManager* Manager)
 		DrawRect(BorderCol, BedBoxX, BedBoxY + BedBoxH - 3.5f, BedBoxW, 3.5f);
 
 		const FString BedTitle = bAlarmOn
-			? TEXT("🚨 ACİL İHBAR GELDİ! YATAKTAN KALKMAK İÇİN [T] (veya SPACE) TUŞUNA BASIN!")
-			: TEXT("🛌 İTFAİYE NÖBET ODASI — İHBAR BEKLENİYOR... (KALKMAK İÇİN [T])");
-		const FString BedSub = bAlarmOn && !Manager->ActiveDispatchMessage.IsEmpty()
-			? Manager->ActiveDispatchMessage
-			: TEXT("Alarm çaldığında yataktan kalkıp itfaiye direğinden [F] ile garaja inin ve araca binin.");
+			? TEXT("[!] ACIL IHBAR GELDI! YATAKTAN KALKMAK ICIN [T] (veya SPACE) TUSUNA BASIN!")
+			: TEXT("ITFAIYE NOBET ODASI - IHBAR BEKLENIYOR... (KALKMAK ICIN [T])");
+		const FString BedSub = TEXT("Kalktiktan sonra once kirmizi dolaptan [E] ile kiyafet/kask giyin, sonra [F] ile direkten inin.");
 
 		float TW1 = 0, TH1 = 0;
 		Canvas->StrLen(MedFont, BedTitle, TW1, TH1);
@@ -620,10 +887,10 @@ void AFireSimulationHUD::DrawInGameOverlay(AFireMissionManager* Manager)
 	const FLinearColor TimerCol = (RemainingSeconds <= 60) ? FLinearColor(1.0f, 0.25f, 0.25f) : ((RemainingSeconds <= 120) ? FLinearColor(1.0f, 0.85f, 0.2f) : FLinearColor(0.3f, 0.95f, 0.5f));
 	const float OxygenVal = Firefighter ? Firefighter->OxygenPercent : 100.0f;
 
-	const float TopBarW = 680.0f;
-	const float TopBarH = 42.0f;
-	const float TopBarX = 28.0f;
-	const float TopBarY = 22.0f;
+	const float TopBarW = 420.0f;
+	const float TopBarH = 36.0f;
+	const float TopBarX = 16.0f;
+	const float TopBarY = 14.0f;
 
 	const bool bHoverTopBar = (MouseX >= TopBarX && MouseX <= TopBarX + TopBarW && MouseY >= TopBarY && MouseY <= TopBarY + TopBarH);
 	DrawTacticalPanel(TopBarX, TopBarY, TopBarW, TopBarH,
@@ -640,20 +907,19 @@ void AFireSimulationHUD::DrawInGameOverlay(AFireMissionManager* Manager)
 	}
 
 	const FString CompactStr = FString::Printf(
-		TEXT("[TAB] %s | SURE: %02d:%02d | SKOR: %d | YANGIN: %d/%d | SIVIL: %d/%d"),
-		*Manager->GetScenarioDisplayName(),
+		TEXT("[TAB] SURE %02d:%02d | SKOR %d | YANGIN %d/%d | SIVIL %d/%d"),
 		Mins, Secs, Manager->TotalScore, Manager->ExtinguishedFires, Manager->TotalFires, Manager->RescuedCivilians, Manager->TotalCivilians
 	);
-	FCanvasTextItem CompactItem(FVector2D(TopBarX + 16.0f, TopBarY + 10.0f), FText::FromString(CompactStr), SmallFont, FLinearColor(0.92f, 0.97f, 1.0f));
+	FCanvasTextItem CompactItem(FVector2D(TopBarX + 12.0f, TopBarY + 10.0f), FText::FromString(CompactStr), SmallFont, FLinearColor(0.92f, 0.97f, 1.0f));
 	Canvas->DrawItem(CompactItem);
 
 	// 3. Genişletilmiş Görev Penceresi (TAB Tuşuna Basılınca Açılır)
 	if (bIsMissionPanelExpanded)
 	{
-		const float BoxW = 540.0f;
+		const float BoxW = 420.0f;
 		const float BoxH = 390.0f;
-		const float BoxX = 30.0f;
-		const float BoxY = 70.0f;
+		const float BoxX = 16.0f;
+		const float BoxY = 58.0f;
 
 		// Yarı şeffaf cam panel gövdesi
 		DrawRect(FLinearColor(0.015f, 0.035f, 0.065f, 0.96f), BoxX, BoxY, BoxW, BoxH);
@@ -663,69 +929,68 @@ void AFireSimulationHUD::DrawInGameOverlay(AFireMissionManager* Manager)
 		DrawRect(FLinearColor(0.2f, 0.85f, 1.0f, 0.4f), BoxX + BoxW - 1.0f, BoxY, 1.0f, BoxH);
 
 		// Başlık Şeridi
-		DrawRect(FLinearColor(0.06f, 0.18f, 0.28f, 0.95f), BoxX + 2.0f, BoxY + 2.0f, BoxW - 4.0f, 38.0f);
-		const FString HeaderStr = TEXT("📋 OPERASYON GÖREV LİSTESİ [Kapatmak için TAB]");
-		FCanvasTextItem HeaderItem(FVector2D(BoxX + 16.0f, BoxY + 10.0f), FText::FromString(HeaderStr), MedFont, FLinearColor(0.25f, 0.95f, 1.0f));
+		DrawRect(FLinearColor(0.06f, 0.18f, 0.28f, 0.95f), BoxX + 2.0f, BoxY + 2.0f, BoxW - 4.0f, 34.0f);
+		const FString HeaderStr = TEXT("OPERASYON GOREV LISTESI [TAB: Kapat]");
+		FCanvasTextItem HeaderItem(FVector2D(BoxX + 14.0f, BoxY + 9.0f), FText::FromString(HeaderStr), SmallFont, FLinearColor(0.25f, 0.95f, 1.0f));
 		Canvas->DrawItem(HeaderItem);
 
 		// Kalan Süre ve Canlı Süre Barı
-		const FString TimeStr = FString::Printf(TEXT("⏱️ Kalan Görev Süresi : %02d:%02d / 04:00"), Mins, Secs);
-		FCanvasTextItem TimeItem(FVector2D(BoxX + 18.0f, BoxY + 52.0f), FText::FromString(TimeStr), MedFont, TimerCol);
+		const FString TimeStr = FString::Printf(TEXT("Kalan Sure : %02d:%02d / 04:00"), Mins, Secs);
+		FCanvasTextItem TimeItem(FVector2D(BoxX + 14.0f, BoxY + 46.0f), FText::FromString(TimeStr), SmallFont, TimerCol);
 		Canvas->DrawItem(TimeItem);
 
-		const float TimeBarW = BoxW - 36.0f;
+		const float TimeBarW = BoxW - 28.0f;
 		const float TimeBarH = 6.0f;
-		DrawRect(FLinearColor(0.1f, 0.14f, 0.18f, 0.85f), BoxX + 18.0f, BoxY + 76.0f, TimeBarW, TimeBarH);
+		DrawRect(FLinearColor(0.1f, 0.14f, 0.18f, 0.85f), BoxX + 14.0f, BoxY + 68.0f, TimeBarW, TimeBarH);
 		const float TimeRatio = FMath::Clamp((float)RemainingSeconds / Manager->MaxMissionTime, 0.0f, 1.0f);
-		DrawRect(TimerCol, BoxX + 18.0f, BoxY + 76.0f, TimeBarW * TimeRatio, TimeBarH);
+		DrawRect(TimerCol, BoxX + 14.0f, BoxY + 68.0f, TimeBarW * TimeRatio, TimeBarH);
 
 		// Görev Maddeleri Listesi
-		auto DrawTaskRow = [&](float RowY, const FString& Icon, const FString& TaskName, const FString& StatusStr, const FLinearColor& StatColor)
+		auto DrawTaskRow = [&](float RowY, const FString& Tag, const FString& TaskName, const FString& StatusStr, const FLinearColor& StatColor)
 		{
-			FCanvasTextItem TaskItem(FVector2D(BoxX + 18.0f, RowY), FText::FromString(Icon + TEXT(" ") + TaskName), SmallFont, FLinearColor(0.9f, 0.95f, 1.0f));
+			FCanvasTextItem TaskItem(FVector2D(BoxX + 14.0f, RowY), FText::FromString(Tag + TEXT(" ") + TaskName), SmallFont, FLinearColor(0.9f, 0.95f, 1.0f));
 			Canvas->DrawItem(TaskItem);
 
 			float SW = 0, SH = 0;
 			Canvas->StrLen(SmallFont, StatusStr, SW, SH);
-			FCanvasTextItem StatItem(FVector2D(BoxX + BoxW - SW - 20.0f, RowY), FText::FromString(StatusStr), SmallFont, StatColor);
+			FCanvasTextItem StatItem(FVector2D(BoxX + BoxW - SW - 14.0f, RowY), FText::FromString(StatusStr), SmallFont, StatColor);
 			Canvas->DrawItem(StatItem);
 		};
 
 		const float ExtPct = Manager->GetExtinguishPercentage();
-		DrawTaskRow(BoxY + 96.0f, TEXT("🔥"), TEXT("Yangın Odakları:"),
-			FString::Printf(TEXT("%d / %d Söndürüldü (%%%.0f)"), Manager->ExtinguishedFires, Manager->TotalFires, ExtPct),
+		DrawTaskRow(BoxY + 88.0f, TEXT("[Y]"), TEXT("Yangin Odaklari:"),
+			FString::Printf(TEXT("%d / %d (%%%.0f)"), Manager->ExtinguishedFires, Manager->TotalFires, ExtPct),
 			(Manager->ExtinguishedFires >= Manager->TotalFires && Manager->TotalFires > 0) ? FLinearColor(0.2f, 0.95f, 0.45f) : FLinearColor(1.0f, 0.75f, 0.2f));
 
 		const float SmokePct = Manager->GetSmokePercentage();
-		DrawTaskRow(BoxY + 128.0f, TEXT("💨"), TEXT("Ev Duman Seviyesi:"),
-			(SmokePct <= 0.01f) ? TEXT("✅ %0 (Tamamen Tahliye Edildi)") : FString::Printf(TEXT("%%%.0f (Ateş söndükçe azalır)"), SmokePct),
+		DrawTaskRow(BoxY + 120.0f, TEXT("[D]"), TEXT("Duman Seviyesi:"),
+			(SmokePct <= 0.01f) ? TEXT("[OK] %0 Temiz") : FString::Printf(TEXT("%%%.0f"), SmokePct),
 			(SmokePct <= 0.01f) ? FLinearColor(0.2f, 0.95f, 0.45f) : FLinearColor(1.0f, 0.85f, 0.25f));
 
-		DrawTaskRow(BoxY + 160.0f, TEXT("🚑"), TEXT("Mahsur Kazazedeler:"),
-			FString::Printf(TEXT("%d / %d Ambulansa Ulaştırıldı"), Manager->RescuedCivilians, Manager->TotalCivilians),
+		DrawTaskRow(BoxY + 152.0f, TEXT("[S]"), TEXT("Kazazedeler:"),
+			FString::Printf(TEXT("%d / %d Kurtarildi"), Manager->RescuedCivilians, Manager->TotalCivilians),
 			(Manager->RescuedCivilians >= Manager->TotalCivilians && Manager->TotalCivilians > 0) ? FLinearColor(0.2f, 0.95f, 0.45f) : FLinearColor(1.0f, 0.4f, 0.4f));
 
-		DrawTaskRow(BoxY + 192.0f, TEXT("⚡"), TEXT("Ana Elektrik Şalteri:"),
-			Manager->bElectricCut ? TEXT("✅ Kesildi (Elektrik Güvenli)") : TEXT("⚠️ AÇIK (Giriş holünde kesin)"),
+		DrawTaskRow(BoxY + 184.0f, TEXT("[E]"), TEXT("Elektrik Salteri:"),
+			Manager->bElectricCut ? TEXT("[OK] Kesildi") : TEXT("[!] ACIK"),
 			Manager->bElectricCut ? FLinearColor(0.2f, 0.95f, 0.45f) : FLinearColor(1.0f, 0.85f, 0.25f));
 
-		DrawTaskRow(BoxY + 224.0f, TEXT("🎛️"), TEXT("Ana Doğalgaz Vanası:"),
-			Manager->bGasCut ? TEXT("✅ Kapatıldı (Patlama Riski Yok)") : TEXT("⚠️ AÇIK (Mutfakta kapatın)"),
+		DrawTaskRow(BoxY + 216.0f, TEXT("[G]"), TEXT("Dogalgaz Vanasi:"),
+			Manager->bGasCut ? TEXT("[OK] Kapali") : TEXT("[!] ACIK"),
 			Manager->bGasCut ? FLinearColor(0.2f, 0.95f, 0.45f) : FLinearColor(1.0f, 0.85f, 0.25f));
 
-		// Teçhizat ve Oksijen Durumu (İlk Yardım Çantası kaldırıldı — İtfaiye Aracı Hortumu gösterilir)
 		const FString HoseStatus = (Firefighter && Firefighter->bHasTruckHose)
-			? (Firefighter->bHoseValveOpen ? TEXT("BAGLI — VANA ACIK (TAZYIKLI)") : TEXT("BAGLI — [R] Vana Ac"))
-			: TEXT("Arac makarasindan [R] ile cekin");
-		DrawTaskRow(BoxY + 256.0f, TEXT("💧"), TEXT("İtfaiye Aracı Hortumu:"), HoseStatus,
+			? (Firefighter->bHoseValveOpen ? TEXT("BAGLI - ACIK") : TEXT("BAGLI - [R] Ac"))
+			: TEXT("Aractan [R] cek");
+		DrawTaskRow(BoxY + 248.0f, TEXT("[H]"), TEXT("Arac Hortumu:"), HoseStatus,
 			(Firefighter && Firefighter->bHasTruckHose) ? FLinearColor(0.2f, 0.95f, 0.45f) : FLinearColor(0.35f, 0.85f, 1.0f));
 
 		const float ExtCap = (Firefighter && Firefighter->EquippedExtinguisher) ? Firefighter->EquippedExtinguisher->CurrentCapacity : 100.0f;
-		DrawTaskRow(BoxY + 288.0f, TEXT("🚒"), TEXT("Su Tankı / Basınç:"),
-			FString::Printf(TEXT("%%%.0f [R: Hortum / Vana]"), FMath::Clamp(ExtCap, 0.0f, 100.0f)),
+		DrawTaskRow(BoxY + 280.0f, TEXT("[W]"), TEXT("Su Tanki:"),
+			FString::Printf(TEXT("%%%.0f"), FMath::Clamp(ExtCap, 0.0f, 100.0f)),
 			(ExtCap < 20.0f) ? FLinearColor(1.0f, 0.3f, 0.3f) : FLinearColor(0.2f, 0.95f, 0.5f));
 
-		DrawTaskRow(BoxY + 320.0f, TEXT("🫁"), TEXT("SCBA Oksijen Rezervi:"),
+		DrawTaskRow(BoxY + 312.0f, TEXT("[O]"), TEXT("SCBA Oksijen:"),
 			FString::Printf(TEXT("%%%.0f"), OxygenVal),
 			(OxygenVal < 30.0f) ? FLinearColor(1.0f, 0.25f, 0.25f) : FLinearColor(0.25f, 0.9f, 1.0f));
 
@@ -755,18 +1020,34 @@ void AFireSimulationHUD::DrawInGameOverlay(AFireMissionManager* Manager)
 	{
 		const FVector FPos = Firefighter->GetActorLocation();
 
-		// İtfaiye Kayma Borusu
-		for (TActorIterator<AFireStationPole> PoleIt(GetWorld()); PoleIt; ++PoleIt)
+		// İstasyon Teçhizat Dolabı (Kıyafet + Kask + SCBA)
+		for (TActorIterator<AFireGearLockerActor> LockerIt(GetWorld()); LockerIt; ++LockerIt)
 		{
-			if (FVector::Dist2D(FPos, PoleIt->GetActorLocation()) < 350.0f && FPos.Z > 200.0f)
+			if (!LockerIt->bGearTaken && !LockerIt->bIsDressing && LockerIt->bIsPlayerNearby)
 			{
-				NearbyInteractionText = TEXT("👉 [F] İTFAİYE BORUSUNDAN AŞAĞI KAY (GARAJA İNİŞ)");
+				NearbyInteractionText = TEXT("[E] ITFAIYE KIYAFETINI, KASKINI VE SCBA TUPUNU GIY");
 				break;
 			}
 		}
 
-		// İtfaiye Aracı
+		// İtfaiye Kayma Borusu
 		if (NearbyInteractionText.IsEmpty())
+		{
+			for (TActorIterator<AFireStationPole> PoleIt(GetWorld()); PoleIt; ++PoleIt)
+			{
+				if (FVector::Dist2D(FPos, PoleIt->GetActorLocation()) < 350.0f && FPos.Z > 200.0f)
+				{
+					NearbyInteractionText = Firefighter->bHasEquippedTurnoutGear
+						? TEXT("[F] ITFAIYE BORUSUNDAN ASAGI KAY (GARAJA INIS)")
+						: TEXT("ONCE KIRMIZI DOLAPTAN [E] ILE KIYAFET VE KASK GIYIN!");
+					break;
+				}
+			}
+		}
+
+		// İtfaiye Aracı (Kilitli apartman kapısının hemen önündeyken kamyona bin ipucu üst üste binmesin)
+		const bool bNearLockedDoor = (Manager->EntryBreachDoor && !Manager->EntryBreachDoor->bIsBreached && Manager->EntryBreachDoor->bIsPlayerNearby);
+		if (NearbyInteractionText.IsEmpty() && !bNearLockedDoor)
 		{
 			for (TActorIterator<AFireTruckVehicle> TruckIt(GetWorld()); TruckIt; ++TruckIt)
 			{
@@ -779,7 +1060,9 @@ void AFireSimulationHUD::DrawInGameOverlay(AFireMissionManager* Manager)
 
 				if (DistToTruck < 600.0f)
 				{
-					NearbyInteractionText = TEXT("[E] ITFAIYE ARACINA BIN (SURUS)");
+					NearbyInteractionText = Firefighter->bHasEquippedTurnoutGear
+						? TEXT("[E] ITFAIYE ARACINA BIN (SURUS)")
+						: TEXT("ONCE ISTASYON DOLABINDAN [E] ILE KIYAFET VE KASK GIYIN!");
 					break;
 				}
 			}
@@ -788,17 +1071,17 @@ void AFireSimulationHUD::DrawInGameOverlay(AFireMissionManager* Manager)
 
 	if (!NearbyInteractionText.IsEmpty())
 	{
-		const float PromptW = 560.0f;
-		const float PromptH = 42.0f;
-		const float PromptX = (Canvas->SizeX - PromptW) * 0.5f;
-		const float PromptY = Canvas->SizeY - 120.0f;
+		const float PromptW = 540.0f;
+		const float PromptH = 38.0f;
+		const float PromptX = FMath::Max(452.0f, (Canvas->SizeX - PromptW) * 0.5f);
+		const float PromptY = Canvas->SizeY - 96.0f;
 
 		DrawRect(FLinearColor(0.015f, 0.04f, 0.08f, 0.95f), PromptX, PromptY, PromptW, PromptH);
 		DrawRect(FLinearColor(1.0f, 0.85f, 0.2f, 1.0f), PromptX, PromptY, PromptW, 2.5f);
 
 		float TextW = 0.0f, TextH = 0.0f;
-		Canvas->StrLen(MedFont, NearbyInteractionText, TextW, TextH);
-		FCanvasTextItem PromptItem(FVector2D(PromptX + (PromptW - TextW) * 0.5f, PromptY + 10.0f), FText::FromString(NearbyInteractionText), MedFont, FLinearColor(1.0f, 0.95f, 0.3f));
+		Canvas->StrLen(SmallFont, NearbyInteractionText, TextW, TextH);
+		FCanvasTextItem PromptItem(FVector2D(PromptX + (PromptW - TextW) * 0.5f, PromptY + 11.0f), FText::FromString(NearbyInteractionText), SmallFont, FLinearColor(1.0f, 0.95f, 0.3f));
 		Canvas->DrawItem(PromptItem);
 	}
 }
@@ -867,32 +1150,49 @@ void AFireSimulationHUD::DrawCenteredVictoryScreen(AFireMissionManager* Manager)
 	const int32 Seconds = TotalSeconds % 60;
 	const int32 RemSec = FMath::Max(0, FMath::RoundToInt(Manager->MaxMissionTime - Manager->ElapsedTime));
 
-	// Başlık ve Alt Başlık
-	DrawCenteredText(LargeFont, TEXT("🎉 TEBRİKLER! GÖREVLER ZAMANINDA TAMAMLANDI! 🎉"), BoxY + 18.0f, FLinearColor(1.0f, 0.95f, 0.25f), 1.15f);
-	DrawCenteredText(MedFont, TEXT("Yangınlar söndürüldü, tehlikeler kesildi, tüm canlar ve malzemeler ambulansa ulaştırıldı!"), BoxY + 86.0f, FLinearColor(0.9f, 0.98f, 0.95f), 1.0f);
+	// Başlık ve Alt Başlık (112 Olay Sonrası Değerlendirme Raporu — AAR)
+	DrawCenteredText(LargeFont, TEXT("112 ITFAIYE OLAY SONRASI DEGERLENDIRME RAPORU (AAR)"), BoxY + 18.0f, FLinearColor(1.0f, 0.95f, 0.25f), 1.05f);
+	DrawCenteredText(MedFont, TEXT("Operasyon basariyla tamamlandi - Mudahale, su verimliligi ve guvenlik telemetri ozeti:"), BoxY + 86.0f, FLinearColor(0.9f, 0.98f, 0.95f), 0.96f);
 
-	// İstatistik & Görev Kartı
-	DrawRect(FLinearColor(0.04f, 0.09f, 0.14f, 0.92f), BoxX + 35.0f, BoxY + 115.0f, BoxW - 70.0f, 250.0f);
+	// İstatistik & AAR Görev Kartı
+	DrawRect(FLinearColor(0.04f, 0.09f, 0.14f, 0.92f), BoxX + 35.0f, BoxY + 115.0f, BoxW - 70.0f, 260.0f);
 	DrawRect(FLinearColor(0.15f, 0.45f, 0.6f, 0.7f), BoxX + 35.0f, BoxY + 115.0f, BoxW - 70.0f, 2.0f);
-	DrawRect(FLinearColor(0.15f, 0.45f, 0.6f, 0.7f), BoxX + 35.0f, BoxY + 365.0f, BoxW - 70.0f, 2.0f);
+	DrawRect(FLinearColor(0.15f, 0.45f, 0.6f, 0.7f), BoxX + 35.0f, BoxY + 375.0f, BoxW - 70.0f, 2.0f);
 
-	DrawCenteredText(MedFont, FString::Printf(TEXT("🔥 Söndürülen Yangın Odakları      : %d / %d  [%%100 BAŞARI]"), Manager->ExtinguishedFires, Manager->TotalFires), BoxY + 128.0f, FLinearColor(1.0f, 0.75f, 0.2f), 1.0f);
-	DrawCenteredText(MedFont, TEXT("💨 Ev İçi Duman Seviyesi          : %0  [TAMAMEN TAHLİYE EDİLDİ]"), BoxY + 160.0f, FLinearColor(0.25f, 1.0f, 0.55f), 1.0f);
-	DrawCenteredText(MedFont, FString::Printf(TEXT("🚑 Kurtarılan Kazazedeler         : %d / %d  [AMBULANSTA GÜVENDE]"), Manager->RescuedCivilians, Manager->TotalCivilians), BoxY + 192.0f, FLinearColor(0.2f, 0.95f, 0.5f), 1.0f);
-	DrawCenteredText(MedFont, TEXT("⚡ Ana Elektrik Şalteri           : [KESİLDİ - ELEKTRİK GÜVENLİĞİ SAĞLANDI]"), BoxY + 224.0f, FLinearColor(0.3f, 0.95f, 1.0f), 1.0f);
-	DrawCenteredText(MedFont, TEXT("🎛️ Ana Doğalgaz Vanası            : [KAPATILDI - PATLAMA RİSKİ ÖNLENDİ]"), BoxY + 256.0f, FLinearColor(0.3f, 0.95f, 1.0f), 1.0f);
-	DrawCenteredText(MedFont, FString::Printf(TEXT("⏱️ Operasyon Süresi               : %02d:%02d (Kalan Süre: %02d:%02d)"), Minutes, Seconds, RemSec / 60, RemSec % 60), BoxY + 292.0f, FLinearColor(0.35f, 0.95f, 0.5f), 1.0f);
+	const int32 ArrSec = FMath::RoundToInt(Manager->ArrivalTimeSeconds);
+	DrawCenteredText(MedFont, FString::Printf(TEXT("Sondurulen Odak: %d / %d  |  Koz Sogutma: %d  |  Yeniden Tutusma: %d"),
+		Manager->ExtinguishedFires, Manager->TotalFires, Manager->OverhaulsCompletedCount, Manager->ReignitionEventsCount),
+		BoxY + 128.0f, FLinearColor(1.0f, 0.78f, 0.25f), 0.95f);
+	DrawCenteredText(MedFont, FString::Printf(TEXT("Kurtarilan Kazazedeler: %d / %d  |  Elektrik: %s  |  Gaz: %s"),
+		Manager->RescuedCivilians, Manager->TotalCivilians,
+		Manager->bElectricCut ? TEXT("KESILDI") : TEXT("-"),
+		Manager->bGasCut ? TEXT("KAPALI") : TEXT("-")),
+		BoxY + 162.0f, FLinearColor(0.25f, 0.96f, 0.55f), 0.95f);
+	DrawCenteredText(MedFont, FString::Printf(TEXT("Harcanan Su: %.0f L  |  AFFF Kopuk: %.0f L  |  Yapisal Butunluk: %%%.0f"),
+		Manager->TotalWaterUsedLiters, Manager->TotalFoamUsedLiters, Manager->StructuralIntegrityPercent),
+		BoxY + 196.0f, FLinearColor(0.32f, 0.88f, 1.0f), 0.95f);
+	DrawCenteredText(MedFont, FString::Printf(TEXT("Olay Yerine Varis: %02d:%02d  |  Toplam Sure: %02d:%02d (Kalan: %02d:%02d)"),
+		ArrSec / 60, ArrSec % 60, Minutes, Seconds, RemSec / 60, RemSec % 60),
+		BoxY + 230.0f, FLinearColor(0.40f, 0.96f, 0.55f), 0.95f);
+	DrawCenteredText(MedFont, FString::Printf(TEXT("Taktik Havalandirma: %d Cam  |  Yanlis Madde Hatasi: %d  |  BLEVE Patlama: %d"),
+		Manager->BrokenWindowsCount, Manager->WrongAgentMistakeCount, Manager->BLEVEExplosionsCount),
+		BoxY + 264.0f, (Manager->WrongAgentMistakeCount > 0 || Manager->BLEVEExplosionsCount > 0) ? FLinearColor(1.0f, 0.58f, 0.28f) : FLinearColor(0.75f, 0.95f, 0.88f), 0.95f);
+
+	const FString WaterEffLabel = (Manager->TotalWaterUsedLiters < 650.0f) ? TEXT("MUKEMMEL (Minimum Su Hasari)")
+		: ((Manager->TotalWaterUsedLiters < 1400.0f) ? TEXT("IYI (Dengeli Tuketim)") : TEXT("YUKSEK SU TUKETIMI"));
+	DrawCenteredText(SmallFont, FString::Printf(TEXT("Su Verimliligi: %s  |  Oncelik Bonusu: +%d  |  Sira Ihlali: %d"),
+		*WaterEffLabel, Manager->ProperSequenceBonusEarned, Manager->SequenceViolationCount),
+		BoxY + 306.0f, FLinearColor(0.85f, 0.95f, 1.0f), 1.0f);
 
 	const FString WildlifeAndSeqStr = (Manager->TotalForestAnimals > 0)
-		? FString::Printf(TEXT("🦌 Orman Hayvanları: %d Kurtarıldı / %d Kayıp  |  Sıra Bonusu: +%d  |  Hata: %d"),
-			Manager->RescuedForestAnimals, Manager->LostForestAnimals, Manager->ProperSequenceBonusEarned,
-			Manager->SequenceViolationCount + Manager->WrongAgentMistakeCount)
-		: FString::Printf(TEXT("📋 Öncelik Sırası Bonusu: +%d  |  Sıra İhlali: %d  |  Yanlış Madde: %d  |  İpucu: %d"),
-			Manager->ProperSequenceBonusEarned, Manager->SequenceViolationCount, Manager->WrongAgentMistakeCount, Manager->HintsUsedCount);
-	DrawCenteredText(SmallFont, WildlifeAndSeqStr, BoxY + 332.0f, FLinearColor(0.82f, 0.94f, 1.0f), 1.0f);
+		? FString::Printf(TEXT("Orman Hayvanlari: %d Kurtarildi / %d Kayip  |  Kullanilan Ipucu: %d"),
+			Manager->RescuedForestAnimals, Manager->LostForestAnimals, Manager->HintsUsedCount)
+		: FString::Printf(TEXT("Senaryo: %s  |  Zorluk: %s  |  Ipucu: %d"),
+			*Manager->GetScenarioDisplayName(), *Manager->GetDifficultyDisplayName(), Manager->HintsUsedCount);
+	DrawCenteredText(SmallFont, WildlifeAndSeqStr, BoxY + 338.0f, FLinearColor(0.78f, 0.90f, 0.98f), 1.0f);
 
 	// Kutlama ve Skor Mesajı
-	DrawCenteredText(MedFont, FString::Printf(TEXT("🏆 TOPLAM SKOR: %d  |  DERECE: %s  |  SENARYO: %s"),
+	DrawCenteredText(MedFont, FString::Printf(TEXT("TOPLAM SKOR: %d  |  DERECE: %s  |  SENARYO: %s"),
 		Manager->TotalScore, *Manager->GetScoreGrade(), *Manager->GetScenarioDisplayName()),
 		BoxY + 382.0f, FLinearColor(1.0f, 0.88f, 0.3f), 1.0f);
 	DrawCenteredText(SmallFont, TEXT("Ev, içindeki tüm canlar ve çevre binalar itfaiye ekipleri sayesinde kurtarıldı."), BoxY + 418.0f, FLinearColor(0.85f, 0.9f, 0.95f), 0.95f);
@@ -938,7 +1238,7 @@ void AFireSimulationHUD::DrawCenteredVictoryScreen(AFireMissionManager* Manager)
 	});
 
 	// Buton 2: SİMÜLASYONDAN ÇIKIŞ BUTONU
-	DrawActionButton(BoxX + 410.0f, BtnY, 360.0f, BtnH, TEXT("🚪 SİMÜLASYONDAN ÇIKIŞ"), FLinearColor(0.65f, 0.15f, 0.15f, 0.95f), [&]() {
+	DrawActionButton(BoxX + 410.0f, BtnY, 360.0f, BtnH, TEXT("SIMULASYONDAN CIKIS"), FLinearColor(0.65f, 0.15f, 0.15f, 0.95f), [&]() {
 		UKismetSystemLibrary::QuitGame(GetWorld(), PC, EQuitPreference::Quit, false);
 	});
 }
@@ -1061,20 +1361,23 @@ void AFireSimulationHUD::DrawPriorityAndGuidanceOverlay(AFireMissionManager* Man
 	UFont* MedFont = GEngine ? GEngine->GetMediumFont() : SmallFont;
 	if (!SmallFont) return;
 
-	// 1. ÖNCELİK SIRASI GÖREV PANELİ (Genişletilmiş panel kapalıyken sol üstte kompakt öncelik listesi)
+	const float RightZoneX = 452.0f;
+	const float RightZoneW = FMath::Max(420.0f, Canvas->SizeX - RightZoneX - 18.0f);
+
+	// 1. ÖNCELİK SIRASI GÖREV PANELİ (Sol sütunda, TopBar'ın hemen altında: X=16, Y=58, W=420 — SIFIR ÇAKIŞMA!)
 	const int32 StepCount = Manager->GetPriorityStepCount();
 	if (!bIsMissionPanelExpanded && StepCount > 0)
 	{
-		const float PW = 400.0f;
+		const float PW = 420.0f;
 		const float RowH = 22.0f;
 		const float PH = 54.0f + (StepCount * RowH);
-		const float PX = 42.0f;
-		const float PY = 74.0f;
+		const float PX = 16.0f;
+		const float PY = 58.0f;
 
 		DrawTacticalPanel(PX, PY, PW, PH,
 			FLinearColor(0.06f, 0.16f, 0.28f, 0.94f),
-			FLinearColor(0.25f, 0.85f, 1.0f, 1.0f),
-			FString::Printf(TEXT("ONCELIK SIRASI  |  [J] %s"), *Manager->GetGuidanceLevelLabel()), 24.0f);
+			Manager->ActiveGuidanceColor,
+			FString::Printf(TEXT("ONCELIK SIRASI | [J] %s"), *SanitizeHUDText(Manager->GetGuidanceLevelLabel())), 24.0f);
 
 		for (int32 i = 0; i < StepCount; ++i)
 		{
@@ -1089,7 +1392,7 @@ void AFireSimulationHUD::DrawPriorityAndGuidanceOverlay(AFireMissionManager* Man
 			if (bActive)
 			{
 				DrawRect(FLinearColor(0.14f, 0.34f, 0.52f, 0.72f), PX + 5.0f, RY - 2.0f, PW - 10.0f, RowH);
-				DrawRect(FLinearColor(1.0f, 0.78f, 0.18f, 1.0f), PX + 5.0f, RY - 2.0f, 4.0f, RowH);
+				DrawRect(Manager->ActiveGuidanceColor, PX + 5.0f, RY - 2.0f, 4.0f, RowH);
 			}
 
 			const FString Prefix = bDone ? TEXT("[OK]") : (bActive ? TEXT("[>>]") : TEXT("[  ]"));
@@ -1097,85 +1400,121 @@ void AFireSimulationHUD::DrawPriorityAndGuidanceOverlay(AFireMissionManager* Man
 				? FLinearColor(0.30f, 0.95f, 0.50f)
 				: (bActive ? FLinearColor(1.0f, 0.92f, 0.42f) : (bViolated ? FLinearColor(1.0f, 0.40f, 0.30f) : FLinearColor(0.65f, 0.74f, 0.82f)));
 
-			FCanvasTextItem StepItem(FVector2D(PX + 14.0f, RY), FText::FromString(FString::Printf(TEXT("%s %s"), *Prefix, *Title)), SmallFont, RowCol);
+			FCanvasTextItem StepItem(FVector2D(PX + 12.0f, RY), FText::FromString(FString::Printf(TEXT("%s %s"), *Prefix, *SanitizeHUDText(Title))), SmallFont, RowCol);
 			Canvas->DrawItem(StepItem);
 		}
 
 		// Alt özet şeridi: Doğru Sıra Bonusu & Hatalar
 		const float FootY = PY + PH - 20.0f;
-		const FString FootStr = FString::Printf(TEXT("Sira Bonusu: +%d  |  Ihlal: %d  |  Yanlis Madde: %d"),
+		const FString FootStr = FString::Printf(TEXT("Sira Bonusu: +%d | Ihlal: %d | Yanlis Madde: %d"),
 			Manager->ProperSequenceBonusEarned, Manager->SequenceViolationCount, Manager->WrongAgentMistakeCount);
-		FCanvasTextItem FootItem(FVector2D(PX + 14.0f, FootY), FText::FromString(FootStr), SmallFont, FLinearColor(0.75f, 0.84f, 0.92f));
+		FCanvasTextItem FootItem(FVector2D(PX + 12.0f, FootY), FText::FromString(FootStr), SmallFont, FLinearColor(0.75f, 0.84f, 0.92f));
 		Canvas->DrawItem(FootItem);
 	}
 
-	// 1b. NET EYLEM VE ÖNERİLEN MADDE / EKİPMAN REHBER BANDI (Üst-Ortada, Uzman mod hariç her zaman açık!)
-	if (Manager->GuidanceLevelIndex < 2 && Manager->DispatchCardTimer <= 0.0f)
+	// 1b. NET EYLEM VE ÖNERİLEN MADDE / EKİPMAN REHBER BANDI (Sağ üst slotta; İhbar veya Varış kartı aktifken çizilmez!)
+	if (Manager->GuidanceLevelIndex < 2 && Manager->DispatchCardTimer <= 0.0f && Manager->ArrivalBannerTimer <= 0.0f)
 	{
-		const FString ActionStr = Manager->GetCurrentActionInstruction();
-		const FString ToolStr = Manager->GetRecommendedToolInstruction();
-		const bool bWrongAgentNow = ToolStr.Contains(TEXT("YANLIŞ SEÇİM"));
+		const FString ActionStr = SanitizeHUDText(Manager->GetCurrentActionInstruction());
+		const FString ToolStr = SanitizeHUDText(Manager->GetRecommendedToolInstruction());
+		const bool bWrongAgentNow = ToolStr.Contains(TEXT("YANLIŞ SEÇİM")) || ToolStr.Contains(TEXT("YANLIS SECIM"));
 
-		const float GW = FMath::Min(760.0f, Canvas->SizeX - 120.0f);
+		const float GW = FMath::Min(760.0f, RightZoneW);
 		const float GH = 64.0f;
-		const float GX = (Canvas->SizeX - GW) * 0.5f;
-		const float GY = 24.0f;
+		const float GX = RightZoneX;
+		const float GY = 14.0f;
 
-		const FLinearColor AccentCol = bWrongAgentNow ? FLinearColor(1.0f, 0.25f, 0.12f, 1.0f) : FLinearColor(1.0f, 0.82f, 0.15f, 1.0f);
+		const FLinearColor AccentCol = bWrongAgentNow
+			? FLinearColor(1.0f, 0.25f, 0.12f, 1.0f)
+			: Manager->ActiveGuidanceColor;
 		DrawTacticalPanel(GX, GY, GW, GH, FLinearColor(0.04f, 0.10f, 0.18f, 0.94f), AccentCol);
 
-		FCanvasTextItem ActItem(FVector2D(GX + 16.0f, GY + 10.0f), FText::FromString(TEXT("➜ ") + ActionStr), MedFont ? MedFont : SmallFont, FLinearColor(1.0f, 0.94f, 0.42f));
+		const FString StepBadge = (StepCount > 0)
+			? FString::Printf(TEXT("[ADIM %d/%d] >> "), Manager->ActivePriorityStepNumber, StepCount)
+			: TEXT(">> ");
+		FCanvasTextItem ActItem(FVector2D(GX + 14.0f, GY + 10.0f), FText::FromString(StepBadge + ActionStr), SmallFont, FLinearColor(1.0f, 0.94f, 0.42f));
 		Canvas->DrawItem(ActItem);
 
-		FCanvasTextItem ToolItem(FVector2D(GX + 16.0f, GY + 38.0f), FText::FromString(ToolStr), SmallFont,
+		FCanvasTextItem ToolItem(FVector2D(GX + 14.0f, GY + 36.0f), FText::FromString(ToolStr), SmallFont,
 			bWrongAgentNow ? FLinearColor(1.0f, 0.42f, 0.30f) : FLinearColor(0.45f, 0.95f, 1.0f));
 		Canvas->DrawItem(ToolItem);
 	}
 
-	// 2. KADEMELİ REHBER (a): TELSİZ KOMUTANI MESAJ BANDI
+	// 2. KADEMELİ REHBER (a): TELSİZ KOMUTANI MESAJ BANDI (Üst slottaki tüm panellerin HEMEN ALTINDA — SIFIR ÇAKIŞMA!)
 	if (Manager->CommanderRadioTimer > 0.0f && !Manager->ActiveCommanderRadioText.IsEmpty())
 	{
-		const float RW = 760.0f;
-		const float RH = 44.0f;
-		const float RX = (Canvas->SizeX - RW) * 0.5f;
-		const float RY = (Manager->HUDWarningTimer > 0.0f) ? 156.0f : 132.0f;
+		float TopStackEndY = 14.0f;
+		if (Manager->DispatchCardTimer > 0.0f)
+		{
+			TopStackEndY = 108.0f;
+		}
+		else if (Manager->ArrivalBannerTimer > 0.0f)
+		{
+			TopStackEndY = 64.0f;
+		}
+		else if (Manager->GuidanceLevelIndex < 2)
+		{
+			TopStackEndY = 86.0f;
+		}
+
+		if (Manager->HUDWarningTimer > 0.0f && !Manager->HUDWarningMessage.IsEmpty())
+		{
+			TopStackEndY += 48.0f;
+		}
+
+		const float RW = FMath::Min(760.0f, RightZoneW);
+		const float RH = 38.0f;
+		const float RX = RightZoneX;
+		const float RY = TopStackEndY;
 		DrawTacticalPanel(RX, RY, RW, RH, FLinearColor(0.05f, 0.22f, 0.16f, 0.94f), FLinearColor(0.25f, 0.95f, 0.65f, 1.0f));
-		FCanvasTextItem CmdItem(FVector2D(RX + 16.0f, RY + 12.0f), FText::FromString(Manager->ActiveCommanderRadioText), SmallFont, FLinearColor(0.85f, 1.0f, 0.90f));
+		FCanvasTextItem CmdItem(FVector2D(RX + 14.0f, RY + 11.0f), FText::FromString(SanitizeHUDText(Manager->ActiveCommanderRadioText)), SmallFont, FLinearColor(0.85f, 1.0f, 0.90f));
 		Canvas->DrawItem(CmdItem);
 	}
 
-	// 3. KADEMELİ REHBER (b) & (c): HEDEF VURGU & YÖNLENDİRME OKU
-	if (Manager->CurrentHintStage >= 2 && Manager->bHasPriorityTargetLocation)
+	// 3. 3D HEDEF İŞARETÇİSİ & EKRAN KENARI YÖNLENDİRME OKU (Temiz ASCII yön okları — kutucuk yok!)
+	if (Manager->GuidanceLevelIndex < 2 && Manager->bHasPriorityTargetLocation)
 	{
 		APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
 		const float DistMeters = PlayerPawn ? (FVector::Dist(PlayerPawn->GetActorLocation(), Manager->ActivePriorityTargetLocation) * 0.01f) : 0.0f;
-		const FVector Proj = Canvas->Project(Manager->ActivePriorityTargetLocation);
-		const float Pulse = 0.65f + 0.35f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.0f);
+		const FVector Proj = Canvas->Project(Manager->ActivePriorityTargetLocation + FVector(0.0f, 0.0f, 75.0f));
+		const float TimeSec = GetWorld()->GetTimeSeconds();
+		const float Pulse = 0.72f + 0.28f * FMath::Sin(TimeSec * 5.5f);
+		const float BobPx = 6.0f * FMath::Sin(TimeSec * 5.0f);
 
-		const bool bOnScreen = (Proj.Z > 0.0f && Proj.X > 40.0f && Proj.X < Canvas->SizeX - 40.0f && Proj.Y > 40.0f && Proj.Y < Canvas->SizeY - 40.0f);
+		const bool bFullGuidance = (Manager->GuidanceLevelIndex == 0);
+		const FLinearColor BaseCol = Manager->ActiveGuidanceColor;
+		const FLinearColor MarkCol(BaseCol.R, BaseCol.G, BaseCol.B, (bFullGuidance ? 0.96f : 0.72f) * Pulse);
+		const FString ShortLabel = !Manager->ActiveWaypointLabel.IsEmpty() ? SanitizeHUDText(Manager->ActiveWaypointLabel) : TEXT("HEDEF");
+
+		const bool bOnScreen = (Proj.Z > 0.0f && Proj.X > 48.0f && Proj.X < Canvas->SizeX - 48.0f && Proj.Y > 110.0f && Proj.Y < Canvas->SizeY - 64.0f);
 
 		if (bOnScreen)
 		{
-			// (b) Soluk nabızlı hedef çerçevesi (Stage 2) veya parlak ok (Stage 3)
-			const float BoxSize = (Manager->CurrentHintStage >= 3) ? 28.0f : 20.0f;
-			const FLinearColor MarkCol = (Manager->CurrentHintStage >= 3)
-				? FLinearColor(1.0f, 0.82f, 0.15f, 0.95f * Pulse)
-				: FLinearColor(0.30f, 0.90f, 1.0f, 0.62f * Pulse);
+			const float BoxSize = bFullGuidance ? 24.0f : 18.0f;
+			const float CX = Proj.X;
+			const float CY = Proj.Y + BobPx;
 
-			DrawRect(MarkCol, Proj.X - BoxSize * 0.5f, Proj.Y - BoxSize * 0.5f, BoxSize, 2.5f);
-			DrawRect(MarkCol, Proj.X - BoxSize * 0.5f, Proj.Y + BoxSize * 0.5f - 2.5f, BoxSize, 2.5f);
-			DrawRect(MarkCol, Proj.X - BoxSize * 0.5f, Proj.Y - BoxSize * 0.5f, 2.5f, BoxSize);
-			DrawRect(MarkCol, Proj.X + BoxSize * 0.5f - 2.5f, Proj.Y - BoxSize * 0.5f, 2.5f, BoxSize);
+			DrawRect(MarkCol, CX - BoxSize * 0.5f, CY - BoxSize * 0.5f, BoxSize, 2.5f);
+			DrawRect(MarkCol, CX - BoxSize * 0.5f, CY + BoxSize * 0.5f - 2.5f, BoxSize, 2.5f);
+			DrawRect(MarkCol, CX - BoxSize * 0.5f, CY - BoxSize * 0.5f, 2.5f, BoxSize);
+			DrawRect(MarkCol, CX + BoxSize * 0.5f - 2.5f, CY - BoxSize * 0.5f, 2.5f, BoxSize);
+			DrawRect(MarkCol, CX - 3.0f, CY - 3.0f, 6.0f, 6.0f);
 
-			const FString Tag = (Manager->CurrentHintStage >= 3)
-				? FString::Printf(TEXT("▼ HEDEF (%.0fm)"), DistMeters)
-				: FString::Printf(TEXT("◇ %.0fm"), DistMeters);
-			FCanvasTextItem TagItem(FVector2D(Proj.X + BoxSize * 0.6f, Proj.Y - 8.0f), FText::FromString(Tag), SmallFont, MarkCol);
+			const FString BadgeStr = FString::Printf(TEXT("v %s | %.0fm"), *ShortLabel, DistMeters);
+			float TW = 0.0f, TH = 0.0f;
+			Canvas->StrLen(SmallFont, BadgeStr, TW, TH);
+			const float PillW = TW + 18.0f;
+			const float PillH = 22.0f;
+			const float PillX = FMath::Clamp(CX - PillW * 0.5f, 16.0f, Canvas->SizeX - PillW - 16.0f);
+			const float PillY = FMath::Max(110.0f, CY - BoxSize * 0.5f - PillH - 8.0f);
+
+			DrawRect(FLinearColor(0.02f, 0.05f, 0.09f, 0.88f), PillX, PillY, PillW, PillH);
+			DrawRect(MarkCol, PillX, PillY, PillW, 2.5f);
+			FCanvasTextItem TagItem(FVector2D(PillX + 9.0f, PillY + 4.0f), FText::FromString(BadgeStr), SmallFont, FLinearColor(1.0f, 0.97f, 0.88f));
 			Canvas->DrawItem(TagItem);
 		}
-		else if (Manager->CurrentHintStage >= 3)
+		else if (bFullGuidance)
 		{
-			// (c) Hedef ekran dışındaysa ekran kenarında yönlendirme oku göster!
 			const float CenterX = Canvas->SizeX * 0.5f;
 			const float CenterY = Canvas->SizeY * 0.5f;
 			FVector2D Dir(Proj.X - CenterX, Proj.Y - CenterY);
@@ -1185,13 +1524,114 @@ void AFireSimulationHUD::DrawPriorityAndGuidanceOverlay(AFireMissionManager* Man
 			}
 			Dir.Normalize();
 
-			const float ArrowX = FMath::Clamp(CenterX + Dir.X * (CenterX - 95.0f), 80.0f, Canvas->SizeX - 180.0f);
-			const float ArrowY = FMath::Clamp(CenterY + Dir.Y * (CenterY - 95.0f), 90.0f, Canvas->SizeY - 90.0f);
+			const float AngleDeg = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+			FString DirGlyph = TEXT(">>");
+			if (AngleDeg >= -22.5f && AngleDeg < 22.5f)        DirGlyph = TEXT(">>");
+			else if (AngleDeg >= 22.5f && AngleDeg < 67.5f)    DirGlyph = TEXT("v>");
+			else if (AngleDeg >= 67.5f && AngleDeg < 112.5f)   DirGlyph = TEXT("v");
+			else if (AngleDeg >= 112.5f && AngleDeg < 157.5f)  DirGlyph = TEXT("<v");
+			else if (AngleDeg >= 157.5f || AngleDeg < -157.5f) DirGlyph = TEXT("<<");
+			else if (AngleDeg >= -157.5f && AngleDeg < -112.5f)DirGlyph = TEXT("<^");
+			else if (AngleDeg >= -112.5f && AngleDeg < -67.5f) DirGlyph = TEXT("^");
+			else                                               DirGlyph = TEXT("^>");
 
-			DrawRect(FLinearColor(0.05f, 0.08f, 0.12f, 0.88f), ArrowX - 10.0f, ArrowY - 12.0f, 150.0f, 28.0f);
-			DrawRect(FLinearColor(1.0f, 0.82f, 0.15f, 0.95f), ArrowX - 10.0f, ArrowY - 12.0f, 150.0f, 3.0f);
-			FCanvasTextItem ArrowTxt(FVector2D(ArrowX, ArrowY - 6.0f), FText::FromString(FString::Printf(TEXT("➜ HEDEF %.0fm"), DistMeters)), SmallFont, FLinearColor(1.0f, 0.88f, 0.25f));
+			const FString EdgeStr = FString::Printf(TEXT("%s %s (%.0fm)"), *DirGlyph, *ShortLabel, DistMeters);
+			float EW = 0.0f, EH = 0.0f;
+			Canvas->StrLen(SmallFont, EdgeStr, EW, EH);
+			const float BoxW = EW + 20.0f;
+			const float BoxH = 28.0f;
+
+			float ArrowX = FMath::Clamp(CenterX + Dir.X * (CenterX - 95.0f) - BoxW * 0.5f, 20.0f, Canvas->SizeX - BoxW - 20.0f);
+			float ArrowY = FMath::Clamp(CenterY + Dir.Y * (CenterY - 95.0f) - BoxH * 0.5f, 165.0f, Canvas->SizeY - BoxH - 24.0f);
+			// Sol öncelik paneli ve sol alt telemetri kutusunun üstüne binmesini önle
+			if (ArrowX < 445.0f && (ArrowY < 290.0f || ArrowY > Canvas->SizeY - 260.0f))
+			{
+				ArrowX = 452.0f;
+			}
+
+			DrawRect(FLinearColor(0.03f, 0.06f, 0.10f, 0.92f), ArrowX, ArrowY, BoxW, BoxH);
+			DrawRect(MarkCol, ArrowX, ArrowY, BoxW, 3.0f);
+			DrawRect(MarkCol, ArrowX, ArrowY + BoxH - 2.0f, BoxW, 2.0f);
+			FCanvasTextItem ArrowTxt(FVector2D(ArrowX + 10.0f, ArrowY + 6.0f), FText::FromString(EdgeStr), SmallFont, FLinearColor(1.0f, 0.94f, 0.55f));
 			Canvas->DrawItem(ArrowTxt);
+		}
+	}
+
+	// 3b. KİLİTLİ APARTMAN GİRİŞ KAPISI ZORLAMA / KIRMA İLERLEME ÇUBUĞU
+	if (ABreachDoorActor* BreachDoor = Manager->EntryBreachDoor)
+	{
+		if (!BreachDoor->bIsBreached && BreachDoor->bIsPlayerNearby)
+		{
+			const float BW = 540.0f;
+			const float BH = 76.0f;
+			const float BX = FMath::Max(452.0f, (Canvas->SizeX - BW) * 0.5f);
+			const float BY = Canvas->SizeY - 186.0f;
+			const FLinearColor DoorAccent = BreachDoor->bIsPlayerForcing
+				? FLinearColor(1.0f, 0.72f, 0.12f, 1.0f)
+				: FLinearColor(1.0f, 0.45f, 0.12f, 1.0f);
+
+			DrawTacticalPanel(BX, BY, BW, BH, FLinearColor(0.06f, 0.08f, 0.12f, 0.95f), DoorAccent);
+
+			FString DoorHeader;
+			if (BreachDoor->bIsPlayerForcing)
+			{
+				DoorHeader = FString::Printf(TEXT("[KAPI] ZORLANIYOR... %%%.0f ([E] BASILI TUTMAYA DEVAM ET!)"), BreachDoor->BreachProgressPercent);
+			}
+			else if (BreachDoor->bTriedOpeningOnce)
+			{
+				DoorHeader = TEXT("[KAPI] KILITLI! [E] BASILI TUTARAK ZORLA veya [2] BALTA ILE KIR!");
+			}
+			else
+			{
+				DoorHeader = TEXT("[KAPI] APARTMAN GIRISI KAPALI - Acmak icin [E] bas / basili tut!");
+			}
+
+			FCanvasTextItem HdrItem(FVector2D(BX + 14.0f, BY + 10.0f), FText::FromString(DoorHeader), SmallFont, FLinearColor(1.0f, 0.92f, 0.48f));
+			Canvas->DrawItem(HdrItem);
+
+			const float BarX = BX + 14.0f;
+			const float BarY = BY + 36.0f;
+			const float BarW = BW - 28.0f;
+			const float BarH = 12.0f;
+			DrawRect(FLinearColor(0.14f, 0.16f, 0.20f, 0.92f), BarX, BarY, BarW, BarH);
+			const float FillRatio = FMath::Clamp(BreachDoor->BreachProgressPercent / 100.0f, 0.0f, 1.0f);
+			DrawRect(DoorAccent, BarX, BarY, BarW * FillRatio, BarH);
+
+			const FString SubHint = BreachDoor->bHeatCheckPerformed
+				? TEXT("[OK] Kapi isi testi yapildi (+75 Puan) | [E] Basili Tut veya [2] Balta + Sol Tik")
+				: TEXT("Ipucu: Once [T] ile Kapi Isi Testi yap (+75 Puan) | [E] Basili Tut | [2] Balta");
+			FCanvasTextItem SubItem(FVector2D(BX + 14.0f, BY + 54.0f), FText::FromString(SubHint), SmallFont, FLinearColor(0.75f, 0.88f, 0.96f));
+			Canvas->DrawItem(SubItem);
+		}
+	}
+
+	// 3c. İSTASYON TEÇHİZAT DOLABI (KIYAFET + SCBA + KASK) GİYİNME İLERLEME ÇUBUĞU
+	for (TActorIterator<AFireGearLockerActor> LockerIt(GetWorld()); LockerIt; ++LockerIt)
+	{
+		if (LockerIt->bIsDressing)
+		{
+			const float LW = 520.0f;
+			const float LH = 72.0f;
+			const float LX = FMath::Max(452.0f, (Canvas->SizeX - LW) * 0.5f);
+			const float LY = Canvas->SizeY - 186.0f;
+			const FLinearColor GearAccent(0.18f, 0.88f, 1.0f, 1.0f);
+
+			DrawTacticalPanel(LX, LY, LW, LH, FLinearColor(0.05f, 0.14f, 0.22f, 0.96f), GearAccent);
+
+			const FString StepTxt = FString::Printf(TEXT("[TECHIZAT] %s (%%%.0f)"), *SanitizeHUDText(LockerIt->CurrentDressingStepLabel), LockerIt->DressingProgressPercent);
+			FCanvasTextItem HdrItem(FVector2D(LX + 14.0f, LY + 10.0f), FText::FromString(StepTxt), SmallFont, FLinearColor(0.55f, 0.96f, 1.0f));
+			Canvas->DrawItem(HdrItem);
+
+			const float BarX = LX + 14.0f;
+			const float BarY = LY + 36.0f;
+			const float BarW = LW - 28.0f;
+			const float BarH = 12.0f;
+			DrawRect(FLinearColor(0.10f, 0.15f, 0.20f, 0.92f), BarX, BarY, BarW, BarH);
+			DrawRect(GearAccent, BarX, BarY, BarW * FMath::Clamp(LockerIt->DressingProgressPercent / 100.0f, 0.0f, 1.0f), BarH);
+
+			FCanvasTextItem SubItem(FVector2D(LX + 14.0f, LY + 53.0f), FText::FromString(TEXT("Kiyafet, SCBA oksijen tupu ve itfaiye kaski kusaniyorsunuz...")), SmallFont, FLinearColor(0.82f, 0.92f, 0.98f));
+			Canvas->DrawItem(SubItem);
+			break;
 		}
 	}
 	// 4. ORMAN SENARYOSU RÜZGÂR GÖSTERGESİ (Yön Oku + Hız km/s + Esinti + Duman Görüş Etkisi)

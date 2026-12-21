@@ -18,6 +18,8 @@ class AElectricPanelActor;
 class AGasValveActor;
 class AEmergencyMedKitActor;
 class AEvacuationZone;
+class AFireGearLockerActor;
+class ABreachDoorActor;
 
 /**
  * Otomatik Tam Görev Oynanış Yönetmeni (Sadece -AutoGameplayDemo parametresiyle aktif olur).
@@ -43,12 +45,14 @@ private:
 	enum class EDemoPhase : uint8
 	{
 		WaitForAlarm,
+		EquipGearAtLocker,
 		RunToPole,
 		SlidingDownPole,
 		RunToTruck,
 		DriveTruckToApartment,
 		BrakeAndExitTruck,
 		ApproachFrontDoor,
+		BreachFrontDoor,
 		CutElectricPanel,
 		ExtinguishHallwayFire,
 		ThermalShowcase,
@@ -114,6 +118,15 @@ private:
 
 	UPROPERTY()
 	ACivilianVictim* BedroomVictim = nullptr;
+
+	UPROPERTY()
+	AFireGearLockerActor* GearLocker = nullptr;
+
+	UPROPERTY()
+	ABreachDoorActor* FrontBreachDoor = nullptr;
+
+	bool bStartedDressing = false;
+	int32 DoorAxeHitsDone = 0;
 
 	void CacheWorldActors();
 	void SetPhase(EDemoPhase NewPhase, const FString& LogLabel);

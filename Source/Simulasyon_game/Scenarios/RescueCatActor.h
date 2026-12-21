@@ -8,6 +8,7 @@
 
 class UStaticMeshComponent;
 class AFirefighterCharacter;
+class USoundWave;
 
 UENUM(BlueprintType)
 enum class ECatRescueState : uint8

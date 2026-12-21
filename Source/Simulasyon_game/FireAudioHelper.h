@@ -114,6 +114,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
 	static USoundWaveProcedural* GetSCBABreathSound();
 
+	/** NFPA itfaiyeci PASS tehlike alarmı (düşük oksijen / hareketsizlik) */
+	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
+	static USoundWaveProcedural* GetPASSAlarmSound();
+
+	/** Yüksek nabızda itfaiyeci kalp atışı sesi */
+	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
+	static USoundWaveProcedural* GetHeartbeatSound();
+
 	// ----------------- ARAÇ & ALARM SESLERİ -----------------
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
 	static USoundWaveProcedural* GetAmbulanceSirenSound();

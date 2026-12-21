@@ -14,6 +14,9 @@ class USpotLightComponent;
 class UPointLightComponent;
 class USphereComponent;
 class UAudioComponent;
+class UNiagaraComponent;
+class USplineMeshComponent;
+class UMaterialInstanceDynamic;
 class AFirefighterCharacter;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnVehicleDriverChangedSignature, AFirefighterCharacter*, Driver);
@@ -68,6 +71,17 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	UPointLightComponent* SirenLightBlue;
 
+	/** Arka fren lambaları (fren/geri vites sırasında parlar) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	UPointLightComponent* BrakeLightLeft;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	UPointLightComponent* BrakeLightRight;
+
+	/** Arka dizel egzoz dumanı Niagara bileşeni */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	UNiagaraComponent* ExhaustSmokeNiagara;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	UAudioComponent* SirenAudio;
 
@@ -91,9 +105,45 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle|Pump", meta = (ClampMin = "0.0", ClampMax = "3000.0"))
 	float CurrentFoamTankLiters = 450.0f;
 
-	/** Araç su pompası basıncı (Bar) */
+	/** Araç su pompası basıncı (Bar - 8 / 12 / 16 Bar kademeli) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle|Pump", meta = (ClampMin = "4.0", ClampMax = "20.0"))
 	float PumpPressureBar = 12.0f;
+
+	/** Pompa basınç kademesi: 0 = 8 Bar (Ekonomik), 1 = 12 Bar (Standart), 2 = 16 Bar (Yüksek Tazyik) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Pump")
+	int32 PumpPressureStage = 1;
+
+	/** Sokak yangın hidrantına 3D besleme hortumu bağlı mı? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Hydrant")
+	bool bConnectedToHydrant = false;
+
+	/** Bağlı sokak yangın hidrantı aktörü */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Hydrant")
+	TWeakObjectPtr<AActor> ConnectedHydrantActor;
+
+	/** Fren / geri vites aktif mi? (Fren lambaları ve burun dalması için) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Physics")
+	bool bIsBraking = false;
+
+	/** Mevcut su + köpük tankı ağırlığı (Ton) */
+	UFUNCTION(BlueprintPure, Category = "Vehicle|Physics")
+	float GetLiquidLoadTons() const { return (CurrentWaterTankLiters + CurrentFoamTankLiters) * 0.001f; }
+
+	/** Tank doluluğuna bağlı kütle çarpanı (0.0 boş -> 1.0 tam dolu) */
+	UFUNCTION(BlueprintPure, Category = "Vehicle|Physics")
+	float GetTankLoadFactor() const;
+
+	/** Pompa basıncını 8 / 12 / 16 Bar kademeleri arasında değiştir ([P]) */
+	UFUNCTION(BlueprintCallable, Category = "Vehicle|Pump")
+	void CyclePumpPressureStage();
+
+	/** Yakındaki sokak yangın hidrantına 3D besleme hortumu bağla veya sök ([U]) */
+	UFUNCTION(BlueprintCallable, Category = "Vehicle|Hydrant")
+	bool ToggleHydrantSupplyConnection();
+
+	/** Hidrant besleme bağlantısını zorla kes (araç hareket ederse otomatik çağrılır) */
+	UFUNCTION(BlueprintCallable, Category = "Vehicle|Hydrant")
+	void DisconnectHydrantSupply(bool bNotifyUser = true);
 
 	UFUNCTION(BlueprintPure, Category = "Vehicle|Pump")
 	float GetWaterTankRatio() const { return (MaxWaterTankLiters > 0.0f) ? FMath::Clamp(CurrentWaterTankLiters / MaxWaterTankLiters, 0.0f, 1.0f) : 0.0f; }
@@ -182,11 +232,29 @@ public:
 	float GetSpeedKmH() const { return FMath::Abs(CurrentSpeed) * 0.036f; }
 
 private:
+	static constexpr int32 NumHydrantSupplySegments = 6;
+
 	float ThrottleInput = 0.0f;
 	float SteeringInput = 0.0f;
 	float SirenFlashTimer = 0.0f;
 	float CalculatedBoxZ = 120.0f;
+	float CurrentChassisPitch = 0.0f;
+	float CurrentChassisRoll = 0.0f;
+	float PrevSpeed = 0.0f;
+	float TurnSignalBlinkTimer = 0.0f;
 
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> BrakeLightDMIs;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> TurnSignalDMIs;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USplineMeshComponent>> HydrantSupplySegments;
+
+	void InitializeHydrantSupplyVisuals();
+	void UpdateHydrantSupplyLine(float DeltaTime);
+	void UpdateSuspensionAndLights(float DeltaTime, float GroundPitch, float GroundRoll);
 	void MoveForwardInput(float Value);
 	void MoveRightInput(float Value);
 };

@@ -13,7 +13,9 @@
 UENUM(BlueprintType)
 enum class EPriorityTaskType : uint8
 {
+	EquipTurnoutGear        UMETA(DisplayName = "0. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 	EnsureSafetyAndApproach UMETA(DisplayName = "1. Güvenli Yaklaşma & Ekipman Hazırlığı"),
+	BreachEntryDoor         UMETA(DisplayName = "1b. Kilitli Giriş Kapısını Zorla Aç"),
 	ShutOffGas              UMETA(DisplayName = "2. Ana Doğalgaz Vanasını Kapat"),
 	ShutOffElectricity      UMETA(DisplayName = "3. Ana Elektrik Şalterini Kapat"),
 	RescueCivilians         UMETA(DisplayName = "4. Can Kurtarma (Sivil Tahliye)"),

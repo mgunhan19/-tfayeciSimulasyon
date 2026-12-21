@@ -13,6 +13,8 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UAudioComponent;
 class UPointLightComponent;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFireExtinguishedSignature, AFireActor*, ExtinguishedFire);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDangerousReactionSignature, AFireActor*, FireActor, FString, WarningMessage);
@@ -59,6 +61,30 @@ public:
 	/** Tavanda biriken hacimli duman Niagara bileşeni */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Components")
 	UNiagaraComponent* SmokeNiagaraComponent;
+
+	/** Sıcak aleve/köze su çarptığında yükselen beyaz sıcak buhar patlaması Niagara bileşeni */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Components")
+	UNiagaraComponent* SteamNiagaraComponent;
+
+	/** Sönme sonrası köz / soğutma (smoldering) evresi kor ve ince duman Niagara bileşeni */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Components")
+	UNiagaraComponent* SmolderNiagaraComponent;
+
+	/** Zemin yanık izi ve sıcak kor parlaması decali (M_Decal_ScorchEmber) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Components")
+	UDecalComponent* ScorchEmberDecal;
+
+	/** Buhar patlaması Niagara sistemi */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|VFX")
+	UNiagaraSystem* SteamNiagaraAsset = nullptr;
+
+	/** Köz / kor dumanı Niagara sistemi */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|VFX")
+	UNiagaraSystem* SmolderNiagaraAsset = nullptr;
+
+	/** Backdraft ters alev patlaması Niagara sistemi */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|VFX")
+	UNiagaraSystem* BackdraftNiagaraAsset = nullptr;
 
 	/** Uzak mesafe performans LOD alevi (2D Gas / Flipbook) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|VFX")
@@ -235,6 +261,47 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Lighting & Audio", meta = (ClampMin = "1.0", ClampMax = "30.0"))
 	float PopBurstMaxInterval = 6.5f;
 
+	// ----------------- BUHAR, KÖZ (SMOLDERING) & YENİDEN TUTUŞMA -----------------
+	/** Alev söndükten sonra köz soğutma (overhaul) ve soğutulmazsa yeniden tutuşma aktif olsun */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Overhaul")
+	bool bEnableSmolderingOverhaul = true;
+
+	/** Kalan kor / köz sıcaklığı (°C - 85°C altına inince kalıcı söner, 340°C'ye çıkarsa yeniden tutuşur) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Overhaul")
+	float EmberHeatCelsius = 220.0f;
+
+	/** Kalıcı soğutma (overhaul) başarı sıcaklık eşiği (°C) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Overhaul")
+	float SafeCoolTemperatureCelsius = 85.0f;
+
+	/** Soğutulmayan közün yeniden alev alma eşiği (°C) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Overhaul")
+	float ReignitionThresholdCelsius = 340.0f;
+
+	/** Su aleve değdiğinde oluşan anlık sıcak buhar yoğunluğu (0 - 1) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Overhaul")
+	float SteamVisibilityIntensity = 0.0f;
+
+	/** Bu yangın daha önce soğutulmadığı için yeniden tutuştu mu? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Overhaul")
+	bool bWasReignited = false;
+
+	/** Alev sönüp köz/soğutma evresine geç */
+	UFUNCTION(BlueprintCallable, Category = "Fire|Overhaul")
+	void EnterSmolderingState();
+
+	/** Soğutulmayan közden yangını yeniden tutuştur */
+	UFUNCTION(BlueprintCallable, Category = "Fire|Overhaul")
+	void ReigniteFromEmbers();
+
+	/** Yangın şu an köz/soğutma (smoldering) durumunda mı? */
+	UFUNCTION(BlueprintPure, Category = "Fire|Overhaul")
+	bool IsSmoldering() const { return FireState == EFireState::Smoldering; }
+
+	/** Köz soğutma ilerleme oranı (0: Çok sıcak, 1: Güvenli soğudu) */
+	UFUNCTION(BlueprintPure, Category = "Fire|Overhaul")
+	float GetEmberCoolRatio() const;
+
 	// ----------------- BACKDRAFT & PERFORMANS (LOD) -----------------
 	/** Kapalı oda oksijen yüzdesi (Düşük oksijen + ani kapı açılması backdraft tetikler) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Backdraft", meta = (ClampMin = "0.0", ClampMax = "100.0"))
@@ -247,6 +314,22 @@ public:
 	/** Backdraft tetiklenmesi için oksijen eşiği (%) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Backdraft", meta = (ClampMin = "5.0", ClampMax = "60.0"))
 	float BackdraftOxygenThreshold = 35.0f;
+
+	/** Sis perdesi (Fog) ile tavan/oda sıcak gazları güvenle soğutuldu mu? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Backdraft")
+	bool bGasCooledSafely = false;
+
+	/** Taktik pencere havalandırması sonucu taze oksijen büyüme çarpanı (1.0 = normal, >1.0 = alev beslenmesi) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fire|Ventilation")
+	float VentilationOxygenBoost = 1.0f;
+
+	/** Sis perdesi (FogCone) ile kapalı oda / tavan sıcak gazlarını soğutup Backdraft riskini düşür */
+	UFUNCTION(BlueprintCallable, Category = "Fire|Backdraft")
+	void CoolHotGasesWithFog(float DeltaTime);
+
+	/** Kapalı oda oksijen tüketimi yüksek ve Backdraft tehlikesi aktif mi? */
+	UFUNCTION(BlueprintPure, Category = "Fire|Backdraft")
+	bool HasBackdraftRisk() const { return !IsExtinguished() && bIsEnclosedRoom && !bGasCooledSafely && RoomOxygenLevel <= BackdraftOxygenThreshold; }
 
 	/** Niagara kıvılcım LOD kapatma mesafesi (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Performance")
@@ -321,6 +404,13 @@ private:
 	float PopBurstTimer = 3.0f;
 	float PitchSeedOffset = 0.0f;
 	float WrongAgentFeedbackCooldown = 0.0f;
+	float SteamActiveTimer = 0.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ScorchDecalDynMat = nullptr;
+
+	void UpdateScorchAndSmolder(float DeltaTime, float DistToPlayer);
+	void TriggerSteamBurst(float Strength = 1.0f);
 
 	void InitializeNiagaraSystems();
 	void DetectCeilingHeight();

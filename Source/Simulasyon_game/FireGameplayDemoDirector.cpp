@@ -12,6 +12,8 @@
 #include "GasValveActor.h"
 #include "EmergencyMedKitActor.h"
 #include "EvacuationZone.h"
+#include "FireGearLockerActor.h"
+#include "BreachDoorActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
@@ -82,13 +84,12 @@ void AFireGameplayDemoDirector::StartInEngineCapture()
 	const FString OutDir = TEXT("C:\\Users\\mgunh\\Desktop\\Simulasyon_game\\YouTube_Export");
 	IFileManager::Get().MakeDirectory(*OutDir, true);
 
-	const FString FFmpegExe = TEXT("C:\\Users\\mgunh\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.1-full_build\\bin\\ffmpeg.exe");
-	const FString RawVideoPath = FPaths::Combine(OutDir, TEXT("raw_gameplay.mp4"));
+	const FString RawVideoPath = FPaths::Combine(OutDir, TEXT("raw_full_walkthrough.mp4"));
 	const FString PipeBatPath = FPaths::Combine(OutDir, TEXT("_pipe_encode.cmd"));
 
 	const FString BatContent = FString::Printf(
-		TEXT("@echo off\r\n\"%s\" -y -loglevel error -f rawvideo -pix_fmt bgra -s %dx%d -r 30 -i - -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p \"%s\"\r\n"),
-		*FFmpegExe, CaptureSize.X, CaptureSize.Y, *RawVideoPath);
+		TEXT("@echo off\r\nffmpeg -y -hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s %dx%d -r 30 -i - -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p \"%s\"\r\n"),
+		CaptureSize.X, CaptureSize.Y, *RawVideoPath);
 	FFileHelper::SaveStringToFile(BatContent, *PipeBatPath, FFileHelper::EEncodingOptions::ForceAnsi);
 
 	FFmpegPipe = _popen(TCHAR_TO_ANSI(*PipeBatPath), "wb");
@@ -298,6 +299,22 @@ void AFireGameplayDemoDirector::CacheWorldActors()
 	if (!BedroomVictim)
 	{
 		BedroomVictim = FindVictimByRegion(true);
+	}
+	if (!GearLocker)
+	{
+		for (TActorIterator<AFireGearLockerActor> It(World); It; ++It)
+		{
+			GearLocker = *It;
+			break;
+		}
+	}
+	if (!FrontBreachDoor)
+	{
+		for (TActorIterator<ABreachDoorActor> It(World); It; ++It)
+		{
+			FrontBreachDoor = *It;
+			break;
+		}
 	}
 }
 
@@ -582,20 +599,56 @@ void AFireGameplayDemoDirector::Tick(float DeltaTime)
 	{
 	case EDemoPhase::WaitForAlarm:
 	{
-		// İtfaiye merkezi yatakhanesinde 5.8 sn bekle (alarm çalıyor)
+		// İtfaiye merkezi yatakhanesinde 3.5 sn bekle (ihbar alarmı + öncelik sırası görünsün)
 		if (Firefighter)
 		{
 			SmoothLookAt(FVector(-4550.0f, 0.0f, 440.0f), SafeDelta, 1.5f, -5.0f);
 		}
-		if (PhaseTimer >= 5.8f && Firefighter)
+		if (PhaseTimer >= 3.5f && Firefighter)
 		{
 			Firefighter->WakeUpFromBed();
+			bStartedDressing = false;
+			SetPhase(EDemoPhase::EquipGearAtLocker, TEXT("STEP 1: Equipping Fire Suit, SCBA & Helmet at Locker"));
+		}
+		break;
+	}
+
+	case EDemoPhase::EquipGearAtLocker:
+	{
+		if (!GearLocker || GearLocker->bGearTaken)
+		{
 			SetPath({
-				FVector(-4920.0f, -240.0f, 435.0f),
 				FVector(-4830.0f, 0.0f, 435.0f),
 				FVector(-4580.0f, 0.0f, 435.0f)
 			});
-			SetPhase(EDemoPhase::RunToPole, TEXT("Wake Up & Run to Sliding Pole"));
+			SetPhase(EDemoPhase::RunToPole, TEXT("STEP 2: Gear Ready - Running to Fire Station Pole"));
+			break;
+		}
+
+		const FVector LockerLoc = GearLocker->GetActorLocation();
+		const FVector ApproachPt = LockerLoc - GearLocker->GetActorForwardVector() * 135.0f;
+		if (!bStartedDressing)
+		{
+			if (MoveTowardsPoint(FVector(ApproachPt.X, ApproachPt.Y, Firefighter ? Firefighter->GetActorLocation().Z : 435.0f), SafeDelta, 130.0f, -6.0f) || PhaseTimer > 5.0f)
+			{
+				bStartedDressing = true;
+				if (Firefighter)
+				{
+					GearLocker->StartEquippingGear(Firefighter);
+				}
+			}
+		}
+		else
+		{
+			SmoothLookAt(LockerLoc + FVector(0.0f, 0.0f, 90.0f), SafeDelta, 5.0f, -4.0f);
+			if (GearLocker->bGearTaken || PhaseTimer > 11.0f)
+			{
+				SetPath({
+					FVector(-4830.0f, 0.0f, 435.0f),
+					FVector(-4580.0f, 0.0f, 435.0f)
+				});
+				SetPhase(EDemoPhase::RunToPole, TEXT("STEP 2: Gear Ready - Running to Fire Station Pole"));
+			}
 		}
 		break;
 	}
@@ -705,24 +758,59 @@ void AFireGameplayDemoDirector::Tick(float DeltaTime)
 				if (Firefighter)
 				{
 					Firefighter->EquipFireHoseFromTruck(FireTruck);
+					Firefighter->bHoseValveOpen = true;
+					Firefighter->bHoseDroppedOnGround = false;
+					if (Firefighter->EquippedExtinguisher)
+					{
+						Firefighter->EquippedExtinguisher->SetActorHiddenInGame(true);
+					}
 				}
 			}
 			SetPath({
 				FVector(-820.0f, 0.0f, 50.0f),
-				FVector(-630.0f, 0.0f, 50.0f),
-				FVector(-510.0f, 0.0f, 50.0f),
-				FVector(-520.0f, 75.0f, 50.0f)
+				FVector(-660.0f, 0.0f, 50.0f)
 			});
-			SetPhase(EDemoPhase::ApproachFrontDoor, TEXT("Connected High-Pressure Hose & Entering Apartment"));
+			DoorAxeHitsDone = 0;
+			SetPhase(EDemoPhase::ApproachFrontDoor, TEXT("STEP 4: High-Pressure Hose Connected - Approaching Apartment"));
 		}
 		break;
 	}
 
 	case EDemoPhase::ApproachFrontDoor:
 	{
-		if (FollowCurrentPath(SafeDelta, 85.0f, -5.0f) || PhaseTimer > 12.0f)
+		if (FollowCurrentPath(SafeDelta, 90.0f, -5.0f) || PhaseTimer > 10.0f)
 		{
-			SetPhase(EDemoPhase::CutElectricPanel, TEXT("Cutting Main Electric Breaker Panel"));
+			if (FrontBreachDoor && !FrontBreachDoor->bIsBreached)
+			{
+				SetPhase(EDemoPhase::BreachFrontDoor, TEXT("STEP 5: Door Heat Check & Breaching Locked Door"));
+			}
+			else
+			{
+				SetPath({ FVector(-520.0f, 75.0f, 50.0f) });
+				SetPhase(EDemoPhase::CutElectricPanel, TEXT("STEP 6: Cutting Main Electric Breaker Panel"));
+			}
+		}
+		break;
+	}
+
+	case EDemoPhase::BreachFrontDoor:
+	{
+		if (!FrontBreachDoor || FrontBreachDoor->bIsBreached || PhaseTimer > 5.0f)
+		{
+			SetPath({ FVector(-520.0f, 75.0f, 50.0f) });
+			SetPhase(EDemoPhase::CutElectricPanel, TEXT("STEP 6: Cutting Main Electric Breaker Panel"));
+			break;
+		}
+		const FVector DoorLoc = FrontBreachDoor->GetDoorCenterWorldLocation();
+		SmoothLookAt(DoorLoc, SafeDelta, 6.0f, -4.0f);
+		if (PhaseTimer >= 0.6f && !FrontBreachDoor->bHeatCheckPerformed)
+		{
+			FrontBreachDoor->MarkHeatChecked();
+		}
+		if (PhaseTimer >= 1.3f + DoorAxeHitsDone * 0.75f && DoorAxeHitsDone < 3)
+		{
+			DoorAxeHitsDone++;
+			FrontBreachDoor->ApplyAxeHit(DoorLoc);
 		}
 		break;
 	}
@@ -1011,13 +1099,18 @@ void AFireGameplayDemoDirector::Tick(float DeltaTime)
 			{
 				BedroomVictim->CompleteRescue(GetEvacLocation());
 			}
-			const FVector MedLoc = MedKit ? MedKit->GetActorLocation() : FVector(-280.0f, -220.0f, 45.0f);
-			SetPath({
-				FVector(-740.0f, 0.0f, 50.0f),
-				FVector(-480.0f, 0.0f, 50.0f),
-				MedLoc
-			});
-			SetPhase(EDemoPhase::MoveToMedKit, TEXT("Retrieving Emergency First Aid Kit"));
+			// İlk yardım çantası kaldırıldı: varsa kalan son yangını söndür, yoksa zafer ekranına geç!
+			AFireActor* Straggler = FindAnyActiveFire();
+			if (Straggler)
+			{
+				ActiveFireTarget = Straggler;
+				SetPhase(EDemoPhase::ExtinguishAnyRemainingFires, TEXT("Extinguishing Final Remaining Fire"));
+			}
+			else
+			{
+				if (MissionManager) MissionManager->CheckMissionSuccess();
+				SetPhase(EDemoPhase::VictoryHold, TEXT("MISSION COMPLETE - Victory Screen"));
+			}
 		}
 		break;
 	}

@@ -171,6 +171,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Helicopter", meta = (ClampMin = "20.0", ClampMax = "120.0"))
 	float HelicopterDropInterval = 45.0f;
 
+	/** Arazi eğimi (topografya) yokuş yukarı yayılma çarpanı (Gerçek orman yangını fiziği) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "1.0", ClampMax = "3.5"))
+	float UphillSlopeMaxMultiplier = 2.4f;
+
+	/** 3D Uçan Yangın Söndürme Helikopteri Bileşenleri */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
+	class USceneComponent* HeliRoot = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
+	UStaticMeshComponent* HeliFuselage = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
+	UStaticMeshComponent* HeliTailBoom = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
+	UStaticMeshComponent* HeliMainRotor = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
+	UStaticMeshComponent* HeliBambiBucket = nullptr;
+
 	// ----------------- API FONKSİYONLARI -----------------
 	/** Hortumla belirli bir dünya konumunu ıslat -> Yangın hattı (firebreak) oluşturur */
 	UFUNCTION(BlueprintCallable, Category = "Wildfire|Firebreak")
@@ -199,6 +219,18 @@ private:
 	float HeliTimer = 32.0f;
 	int32 SpawnedWildfireCount = 0;
 	bool bTriggeredArrivalAnimalIgnition = false;
+
+	// 3D Helikopter uçuş geçiş durumu
+	bool bHeliPassActive = false;
+	bool bHeliDroppedWater = false;
+	float HeliPassAlpha = 0.0f;
+	FVector HeliStartLoc = FVector::ZeroVector;
+	FVector HeliEndLoc = FVector::ZeroVector;
+	FVector HeliDropTarget = FVector::ZeroVector;
+
+	void BuildHelicopterVisuals();
+	void UpdateHelicopterFlight(float DeltaTime);
+	void ExecuteHelicopterWaterRelease();
 
 	TMap<FIntPoint, FWildfireGridCell> FireGrid;
 	TArray<FAirborneEmber> ActiveEmbers;

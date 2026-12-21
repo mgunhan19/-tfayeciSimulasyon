@@ -35,8 +35,8 @@ void UFlammableComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		return;
 	}
 
-	// Kömürleşme / kararma görsel güncellemesi (ısındıkça ve yandıkça kararır)
-	if (bEnableCharringVisual && (bIsIgnited || GetIgnitionProgress() > 0.35f))
+	// Kömürleşme / simsiyah kararma görseli devre dışı (odadaki duvar/zemin/mobilyaların simsiyah görünmesini önler)
+	if (false && bEnableCharringVisual && (bIsIgnited || GetIgnitionProgress() > 0.35f))
 	{
 		UpdateCharringVisual(DeltaTime);
 	}

@@ -8,7 +8,17 @@
 #include "FireExtinguisher.h"
 #include "FireTruckVehicle.h"
 #include "FireAudioHelper.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/DecalComponent.h"
+#include "Engine/DecalActor.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Engine.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "DrawDebugHelpers.h"
@@ -16,6 +26,39 @@
 AWildfireWindController::AWildfireWindController()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+
+	// 3D Uçan Yangın Söndürme Helikopteri (Aşama 6)
+	HeliRoot = CreateDefaultSubobject<USceneComponent>(TEXT("HeliRoot"));
+	HeliRoot->SetupAttachment(RootComponent);
+	HeliRoot->SetUsingAbsoluteLocation(true);
+	HeliRoot->SetUsingAbsoluteRotation(true);
+	HeliRoot->SetVisibility(false, true);
+
+	HeliFuselage = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeliFuselage"));
+	HeliFuselage->SetupAttachment(HeliRoot);
+	HeliFuselage->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeliFuselage->SetRelativeScale3D(FVector(5.2f, 1.9f, 1.8f));
+
+	HeliTailBoom = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeliTailBoom"));
+	HeliTailBoom->SetupAttachment(HeliRoot);
+	HeliTailBoom->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeliTailBoom->SetRelativeLocation(FVector(-410.0f, 0.0f, 35.0f));
+	HeliTailBoom->SetRelativeScale3D(FVector(4.4f, 0.42f, 0.48f));
+
+	HeliMainRotor = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeliMainRotor"));
+	HeliMainRotor->SetupAttachment(HeliRoot);
+	HeliMainRotor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeliMainRotor->SetRelativeLocation(FVector(0.0f, 0.0f, 135.0f));
+	HeliMainRotor->SetRelativeScale3D(FVector(9.6f, 0.45f, 0.06f));
+
+	HeliBambiBucket = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeliBambiBucket"));
+	HeliBambiBucket->SetupAttachment(HeliRoot);
+	HeliBambiBucket->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeliBambiBucket->SetRelativeLocation(FVector(0.0f, 0.0f, -260.0f));
+	HeliBambiBucket->SetRelativeScale3D(FVector(1.35f, 1.35f, 1.45f));
 }
 
 void AWildfireWindController::BeginPlay()
@@ -29,6 +72,7 @@ void AWildfireWindController::BeginPlay()
 	WindDirection = BaseWindDirection;
 	CurrentWindSpeedKmH = BaseWindSpeedKmH;
 	InitializeFireGrid();
+	BuildHelicopterVisuals();
 
 	// Sahnede henüz orman hayvanı yerleştirilmediyse otomatik olarak çeşitli orman sürüsü oluştur
 	if (UWorld* World = GetWorld())
@@ -85,6 +129,21 @@ void AWildfireWindController::InitializeFireGrid()
 			FWildfireGridCell Cell;
 			Cell.Coord = FIntPoint(GX, GY);
 			Cell.WorldCenter = Origin + FVector(GX * CellSize, GY * CellSize, 0.0f);
+
+			// Gerçek arazi yüksekliğini (Z) örnekle — yokuş yukarı yangın fiziği (topografya) için!
+			if (UWorld* W = GetWorld())
+			{
+				FHitResult TerrainHit;
+				FCollisionQueryParams TParams;
+				TParams.AddIgnoredActor(this);
+				if (W->LineTraceSingleByChannel(TerrainHit,
+					FVector(Cell.WorldCenter.X, Cell.WorldCenter.Y, Origin.Z + 1800.0f),
+					FVector(Cell.WorldCenter.X, Cell.WorldCenter.Y, Origin.Z - 1200.0f),
+					ECC_WorldStatic, TParams))
+				{
+					Cell.WorldCenter.Z = TerrainHit.ImpactPoint.Z;
+				}
+			}
 
 			// Dere yakını doğal olarak ıslak/çıplak zemin; diğer alanlar kuru çalı veya orman örtüsü
 			const float DistToWater = FVector::Dist2D(Cell.WorldCenter, WaterSourceLocation);
@@ -170,6 +229,9 @@ void AWildfireWindController::Tick(float DeltaTime)
 			TriggerHelicopterWaterDrop();
 		}
 	}
+
+	// 6b. 3D Helikopter uçuş ve Bambi Bucket su bırakma animasyonu
+	UpdateHelicopterFlight(DeltaTime);
 
 	// 7. Dere / hidrant su ikmal noktası (hem hortum hem araç deposu)
 	CheckWaterSourceRefill(DeltaTime);
@@ -259,8 +321,15 @@ void AWildfireWindController::UpdateFireGridSimulation(float DeltaTime)
 				case EWildfireGroundFuel::WetFirebreak: FuelFactor = 0.08f; break;
 				}
 
+				// Arazi eğimi (topografya) katsayısı: Yokuş yukarı yangın 2.4 kata kadar daha hızlı tırmanır!
+				const float CenterZ = Fire->GetActorLocation().Z;
+				const float SlopeRise = (Neighbor->WorldCenter.Z - CenterZ) / FMath::Max(100.0f, GridCellSizeCm);
+				const float SlopeFactor = (SlopeRise >= 0.0f)
+					? FMath::Lerp(1.0f, UphillSlopeMaxMultiplier, FMath::Clamp(SlopeRise * 1.4f, 0.0f, 1.0f))
+					: FMath::Lerp(1.0f, 0.55f, FMath::Clamp(-SlopeRise * 1.2f, 0.0f, 1.0f));
+
 				const float MoistureDamp = FMath::Lerp(1.0f, 0.05f, FMath::Clamp(Neighbor->Moisture, 0.0f, 1.0f));
-				const float HeatGain = 9.5f * Fire->GetIntensityRatio() * WindFactor * FuelFactor * MoistureDamp * DeltaTime;
+				const float HeatGain = 9.5f * Fire->GetIntensityRatio() * WindFactor * FuelFactor * SlopeFactor * MoistureDamp * DeltaTime;
 				Neighbor->HeatAccum = FMath::Clamp(Neighbor->HeatAccum + HeatGain, 0.0f, 100.0f);
 
 				// Islatılmış yangın hattı zamanla hafif kurur
@@ -461,10 +530,7 @@ void AWildfireWindController::WetGroundAtLocation(const FVector& WorldLocation, 
 		}
 	}
 
-	if (GetWorld())
-	{
-		DrawDebugCircle(GetWorld(), WorldLocation + FVector(0, 0, 12.0f), RadiusCm * 0.65f, 16, FColor(40, 180, 255), false, 0.35f, 0, 2.0f, FVector(1, 0, 0), FVector(0, 1, 0), false);
-	}
+	// Islaklık decali artık FireExtinguisher ve helikopter tarafından gerçek PBR decal olarak bırakılır (debug çember kaldırıldı)
 }
 
 float AWildfireWindController::GetGroundMoistureAtLocation(const FVector& WorldLocation) const
@@ -559,9 +625,36 @@ void AWildfireWindController::TryWindDrivenSpread()
 	IgniteWildfireSpot(NewLoc, 60.0f);
 }
 
+void AWildfireWindController::BuildHelicopterVisuals()
+{
+	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+
+	auto MakeMat = [&](const FLinearColor& Col) -> UMaterialInstanceDynamic*
+	{
+		if (!BaseMat) return nullptr;
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BaseMat, this);
+		if (M) M->SetVectorParameterValue(TEXT("Color"), Col);
+		return M;
+	};
+
+	UMaterialInstanceDynamic* RedMat = MakeMat(FLinearColor(0.88f, 0.08f, 0.05f, 1.0f));
+	UMaterialInstanceDynamic* WhiteMat = MakeMat(FLinearColor(0.95f, 0.96f, 0.98f, 1.0f));
+	UMaterialInstanceDynamic* DarkMat = MakeMat(FLinearColor(0.06f, 0.07f, 0.09f, 1.0f));
+	UMaterialInstanceDynamic* BucketMat = MakeMat(FLinearColor(0.98f, 0.55f, 0.04f, 1.0f));
+
+	if (HeliFuselage && CubeMesh) { HeliFuselage->SetStaticMesh(CubeMesh); if (RedMat) HeliFuselage->SetMaterial(0, RedMat); }
+	if (HeliTailBoom && CubeMesh) { HeliTailBoom->SetStaticMesh(CubeMesh); if (WhiteMat) HeliTailBoom->SetMaterial(0, WhiteMat); }
+	if (HeliMainRotor && CubeMesh) { HeliMainRotor->SetStaticMesh(CubeMesh); if (DarkMat) HeliMainRotor->SetMaterial(0, DarkMat); }
+	if (HeliBambiBucket && CylMesh) { HeliBambiBucket->SetStaticMesh(CylMesh); if (BucketMat) HeliBambiBucket->SetMaterial(0, BucketMat); }
+
+	if (HeliRoot) HeliRoot->SetVisibility(false, true);
+}
+
 void AWildfireWindController::TriggerHelicopterWaterDrop()
 {
-	if (!GetWorld()) return;
+	if (!GetWorld() || bHeliPassActive) return;
 
 	AFireActor* StrongestFire = nullptr;
 	float BestInt = 0.0f;
@@ -575,28 +668,114 @@ void AWildfireWindController::TriggerHelicopterWaterDrop()
 	}
 	if (!StrongestFire) return;
 
-	const FVector DropCenter = StrongestFire->GetActorLocation();
-	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireWhooshSound(), DropCenter + FVector(0, 0, 300.0f), 0.9f * UFireAudioHelper::GetEffectiveVolume(), 0.72f);
+	// 3D Helikopter uçuş rotasını belirle: sıcak odağın 1100 cm üzerinden süzülerek geçip Bambi Bucket'ı boşaltır!
+	HeliDropTarget = StrongestFire->GetActorLocation();
+	const FVector FlightDir = WindDirection.GetSafeNormal2D().IsNearlyZero() ? FVector(1.0f, 0.0f, 0.0f) : WindDirection.GetSafeNormal2D();
+	const float FlightAlt = HeliDropTarget.Z + 1080.0f;
+	HeliStartLoc = FVector(HeliDropTarget.X, HeliDropTarget.Y, FlightAlt) - FlightDir * 4200.0f;
+	HeliEndLoc = FVector(HeliDropTarget.X, HeliDropTarget.Y, FlightAlt) + FlightDir * 4200.0f;
+	HeliPassAlpha = 0.0f;
+	bHeliPassActive = true;
+	bHeliDroppedWater = false;
 
-	for (int32 i = 0; i < 18; ++i)
+	if (HeliRoot)
 	{
-		const FVector P = DropCenter + FVector(FMath::FRandRange(-280.0f, 280.0f), FMath::FRandRange(-280.0f, 280.0f), FMath::FRandRange(40.0f, 360.0f));
-		DrawDebugSphere(GetWorld(), P, FMath::FRandRange(35.0f, 75.0f), 8, FColor(150, 215, 255), false, 1.8f, 0, 2.0f);
+		HeliRoot->SetWorldLocation(HeliStartLoc);
+		HeliRoot->SetWorldRotation(FlightDir.Rotation());
+		HeliRoot->SetVisibility(true, true);
 	}
 
-	WetGroundAtLocation(DropCenter, 0.85f, 480.0f);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(77, 4.0f, FColor::Cyan, TEXT("🚁 [HAVA DESTEĞİ YAKLAŞIYOR!] Yangın söndürme helikopteri sıcak bölgeye dalış yapıyor!"));
+	}
+}
+
+void AWildfireWindController::UpdateHelicopterFlight(float DeltaTime)
+{
+	if (!bHeliPassActive || !HeliRoot)
+	{
+		return;
+	}
+
+	// 6.5 saniyelik alçak irtifa su döküm geçişi
+	HeliPassAlpha += DeltaTime / 6.5f;
+	const FVector CurPos = FMath::Lerp(HeliStartLoc, HeliEndLoc, FMath::Clamp(HeliPassAlpha, 0.0f, 1.0f));
+	const FVector FlightDir = (HeliEndLoc - HeliStartLoc).GetSafeNormal();
+	FRotator FlightRot = FlightDir.Rotation();
+	FlightRot.Pitch = -8.0f; // Hafif ileri burun eğimi
+
+	HeliRoot->SetWorldLocation(CurPos);
+	HeliRoot->SetWorldRotation(FlightRot);
+
+	// Ana rotor hızlı dönüş animasyonu
+	if (HeliMainRotor)
+	{
+		HeliMainRotor->AddRelativeRotation(FRotator(0.0f, 1080.0f * DeltaTime, 0.0f));
+	}
+
+	// Tam hedef üstünden geçerken (Alpha >= 0.48) Bambi Bucket su dökümünü başlat!
+	if (!bHeliDroppedWater && HeliPassAlpha >= 0.48f)
+	{
+		bHeliDroppedWater = true;
+		ExecuteHelicopterWaterRelease();
+	}
+
+	if (HeliPassAlpha >= 1.0f)
+	{
+		bHeliPassActive = false;
+		HeliRoot->SetVisibility(false, true);
+	}
+}
+
+void AWildfireWindController::ExecuteHelicopterWaterRelease()
+{
+	if (!GetWorld()) return;
+
+	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireWhooshSound(), HeliDropTarget + FVector(0, 0, 300.0f), 1.1f * UFireAudioHelper::GetEffectiveVolume(), 0.72f);
+
+	// Gerçek Niagara Su Perdesi + Buhar + Islak Zemin Decali (DrawDebugSphere tamamen kaldırıldı!)
+	if (UNiagaraSystem* SplashSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Water_Splash.NS_Water_Splash")))
+	{
+		for (int32 i = 0; i < 6; ++i)
+		{
+			const FVector P = HeliDropTarget + FVector(FMath::FRandRange(-260.0f, 260.0f), FMath::FRandRange(-260.0f, 260.0f), FMath::FRandRange(60.0f, 420.0f));
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), SplashSys, P, FRotator(180.0f, 0.0f, 0.0f), FVector(3.2f), true, true);
+		}
+	}
+	if (UNiagaraSystem* SteamSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Steam_Burst.NS_Steam_Burst")))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), SteamSys, HeliDropTarget + FVector(0, 0, 50.0f), FRotator::ZeroRotator, FVector(3.0f), true, true);
+	}
+	if (UMaterialInterface* WetMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_Decal_WetPuddle.M_Decal_WetPuddle")))
+	{
+		FActorSpawnParameters DParams;
+		DParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ADecalActor* Decal = GetWorld()->SpawnActor<ADecalActor>(HeliDropTarget + FVector(0, 0, 10.0f), FRotator(-90.0f, 0.0f, 0.0f), DParams))
+		{
+			Decal->SetDecalMaterial(WetMat);
+			if (Decal->GetDecal())
+			{
+				Decal->GetDecal()->DecalSize = FVector(120.0f, 420.0f, 420.0f);
+				Decal->GetDecal()->SetFadeOut(25.0f, 12.0f, true);
+			}
+			Decal->SetLifeSpan(38.0f);
+		}
+	}
+
+	WetGroundAtLocation(HeliDropTarget, 0.90f, 520.0f);
 
 	for (TActorIterator<AFireActor> It(GetWorld()); It; ++It)
 	{
-		if (*It && !It->IsExtinguished() && FVector::Dist2D(It->GetActorLocation(), DropCenter) < 480.0f)
+		if (*It && !It->IsExtinguished() && FVector::Dist2D(It->GetActorLocation(), HeliDropTarget) < 520.0f)
 		{
-			It->ApplyExtinguishAgent(EExtinguisherAgentType::Water, 55.0f, 1.0f);
+			It->ApplyExtinguishAgent(EExtinguisherAgentType::Water, 68.0f, 1.0f);
 		}
 	}
 
 	if (GEngine)
 	{
-		GEngine->AddOnScreenDebugMessage(77, 5.0f, FColor::Cyan, TEXT("🚁 [HAVA DESTEĞİ] Yangın söndürme helikopteri sıcak bölgeye su bıraktı!"));
+		GEngine->AddOnScreenDebugMessage(77, 5.0f, FColor::Cyan, TEXT("🚁 [BAMBI BUCKET SU DÖKÜMÜ!] Helikopter 2500L suyla alev hattını bastırdı!"));
 	}
 }
 

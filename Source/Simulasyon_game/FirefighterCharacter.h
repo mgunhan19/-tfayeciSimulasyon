@@ -9,6 +9,9 @@
 class AFireExtinguisher;
 class ACivilianVictim;
 class UAudioComponent;
+class UStaticMeshComponent;
+class USplineMeshComponent;
+class UMaterialInstanceDynamic;
 
 /**
  * İtfaiyeci Aktif Ekipman Slotu
@@ -80,6 +83,54 @@ public:
 	/** Ateşten uzaklaşınca saniyedeki soğuma (°C/sn) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Health")
 	float CoolingRecoveryRate = 4.5f;
+
+	// ----------------- FİZYOLOJİ: YORGUNLUK, NABIZ, VİZÖR & PASS ALARMI (AŞAMA 3) -----------------
+	/** İtfaiyeci fiziksel dayanıklılığı / yorgunluk (0 - 100) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Firefighter|Physiology")
+	float StaminaPercent = 100.0f;
+
+	/** Anlık kalp atış hızı (BPM: 72 dinlenme -> 185 yüksek stres/yorgunluk) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Physiology")
+	float HeartRateBPM = 74.0f;
+
+	/** SCBA kask vizörü buğulanma seviyesi (0 - 1; sıcak/buharda artar, [C] eldivenle temizlenir) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Physiology")
+	float VisorFogAmount = 0.0f;
+
+	/** SCBA kask vizörü is/kurum birikimi (0 - 1; yoğun dumanda birikir, [C] eldivenle temizlenir) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Physiology")
+	float VisorSootAmount = 0.0f;
+
+	/** NFPA PASS güvenlik alarmı şu an çalıyor mu? (Oksijen <= %25, Sağlık <= %25 veya tehlikede 14 sn hareketsizlik) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Physiology")
+	bool bIsPASSAlarmActive = false;
+
+	/** PASS alarmı aktif olma sebebi (HUD uyarısı için) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Physiology")
+	FString PASSAlarmReason;
+
+	/** Tehlike bölgesinde hareketsiz kalınan süre (sn) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Physiology")
+	float MotionlessHazardSeconds = 0.0f;
+
+	/** FLIR termal kamera nişangâhının baktığı noktanın anlık sıcaklığı (°C) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Thermal")
+	float ThermalSpotTemperatureC = 22.0f;
+
+	/** SCBA PASS güvenlik alarmı ses bileşeni */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Components")
+	UAudioComponent* PASSAlarmAudio = nullptr;
+
+	/** Yüksek nabızda kalp atışı ses bileşeni */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Components")
+	UAudioComponent* HeartbeatAudio = nullptr;
+
+	/** [C] Eldivenle kask vizöründeki buğuyu ve isi temizle */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
+	void WipeVisorWithGlove();
+
+	UFUNCTION(BlueprintPure, Category = "Firefighter|Status")
+	float GetStaminaRatio() const { return FMath::Clamp(StaminaPercent / 100.0f, 0.0f, 1.0f); }
 
 	// ----------------- HAREKET HIZLARI & EĞİLME -----------------
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Movement")
@@ -167,6 +218,52 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
 	FVector DroppedHoseLocation = FVector::ZeroVector;
 
+	/** Hortum keskin köşede büküldü / kıvrıldı mı? (Basınç geçici düşer) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	bool bIsHoseKinked = false;
+
+	/** Hortumun mevcut toplam yol uzunluğu (cm - köşeler dahil) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
+	float CurrentHosePathLengthCm = 0.0f;
+
+	/** Sıcak aleve su değince oluşan anlık buhar görüş perdesi (0 - 1) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Atmosphere")
+	float SteamVeilIntensity = 0.0f;
+
+	/** Şu an kapalı bir kapıya mı bakılıyor? ([T] Kapı Isı Testi ipucu için) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Tactics")
+	bool bIsLookingAtClosedDoor = false;
+
+	/** Son Kapı El/Isı Testi sonucu mesajı (HUD'da gösterilir) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Tactics")
+	FString DoorHeatCheckMessage;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Tactics")
+	FLinearColor DoorHeatCheckColor = FLinearColor(0.25f, 0.92f, 0.45f, 1.0f);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Tactics")
+	float DoorHeatCheckTimer = 0.0f;
+
+	/** Kapalı kapıya el/termal ısı testi uygula (Backdraft riskini kırmadan önce tespit et!) */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Tactics")
+	void PerformDoorHeatCheck();
+
+	/** Hortum nozulunu Düz Tazyik (Jet) <-> Geniş Sis Perdesi (Fog) arasında değiştir */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Equipment")
+	void ToggleNozzleSprayPattern();
+
+	/** Gerçek 3D Pirinç/Alüminyum İtfaiye Hortumu Lansı (Nozul) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Components")
+	UStaticMeshComponent* HoseNozzleMesh = nullptr;
+
+	/** 3D pirinç lans ucunun dünya konumu (su/köpük çıkış noktası) */
+	UFUNCTION(BlueprintPure, Category = "Firefighter|Equipment")
+	FVector GetNozzleTipWorldLocation() const;
+
+	/** 3D pirinç lans bağlantısının (hortum girişi) dünya konumu */
+	UFUNCTION(BlueprintPure, Category = "Firefighter|Equipment")
+	FVector GetNozzleCouplingWorldLocation() const;
+
 	/** Araçtan indikten sonra hemen geri binmeyi önleyen bekleme süresi */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Vehicle")
 	float VehicleInteractCooldown = 0.0f;
@@ -175,6 +272,18 @@ public:
 	/** Her senaryo istasyon nöbet odasında yatakta başlar; ihbar gelince [T] ile kalkılır */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|State")
 	bool bIsSleepingInBed = false;
+
+	/** Oyuncu dolaptan itfaiye koruyucu kıyafetini, kaskını ve SCBA tüpünü giydi mi? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|State")
+	bool bHasEquippedTurnoutGear = true;
+
+	/** İstasyon nöbet odasında sade istasyon kıyafeti uygula (kask/tüp/reflektörsüz) */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Visuals")
+	void ApplyStationDutyUniform();
+
+	/** Teçhizat dolabından kademeli giyinme: 1=Tulum, 2=SCBA+Maske+Telsiz, 3=Kask+Hazır */
+	UFUNCTION(BlueprintCallable, Category = "Firefighter|Visuals")
+	void EquipTurnoutGearStage(int32 Stage);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|State")
 	FVector SavedBedWakeUpLocation = FVector::ZeroVector;
@@ -268,7 +377,39 @@ public:
 	void SetupFirefighterEquipment();
 
 private:
+	static constexpr int32 NumPhysicalHoseSegments = 16;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USplineMeshComponent>> PhysicalHoseSegments;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> HelmetGearComponents;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> SCBAGearComponents;
+
+	void SetGearComponentsVisibility(bool bShowSCBA, bool bShowHelmet);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HoseCanvasDynMat = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInterface> FLIRPostProcessMaterial = nullptr;
+
+	float VisorWipeCooldown = 0.0f;
+	void UpdateThermalTargetsAndSpotTemp();
+
+	/** Duvar/kapı köşelerine sarılan dinamik hortum düğüm noktaları */
+	TArray<FVector> HoseCornerAnchors;
+
 	float AxeCooldown = 0.0f;
+	float KinkWarningCooldown = 0.0f;
+	TWeakObjectPtr<AActor> LookedAtDoorActor;
+	TWeakObjectPtr<AActor> LastCheckedCoolDoor;
+	void UpdateLookedAtDoorCheck(float DeltaTime);
+	void InitializePhysicalHoseVisuals();
+	void UpdatePhysicalFireHose(float DeltaTime);
+	void HidePhysicalFireHose();
 	void UpdateVitalsAndEnvironment(float DeltaTime);
 	void UpdateMovementSpeed();
 };

@@ -10,7 +10,11 @@
 class UStaticMeshComponent;
 class USceneComponent;
 class UNiagaraComponent;
+class UNiagaraSystem;
 class UAudioComponent;
+class USplineMeshComponent;
+class UMaterialInterface;
+class ADecalActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnExtinguisherDepletedSignature, AFireExtinguisher*, Extinguisher);
 
@@ -55,6 +59,57 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|VFX")
 	class UNiagaraSystem* DryChemSprayNiagaraAsset = nullptr;
 
+	/** Yüzeye çarpma sıçrama Niagara sistemi (su/köpük duvar veya zemine çarptığında) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|VFX")
+	class UNiagaraSystem* ImpactSplashNiagaraAsset = nullptr;
+
+	/** Çarpma noktasındaki sıçrama Niagara bileşeni */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Extinguisher|Components")
+	UNiagaraComponent* ImpactSplashNiagaraComponent = nullptr;
+
+	/** Su çarpınca zeminde/duvarda oluşan ıslaklık decali materyali */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|VFX")
+	UMaterialInterface* WetPuddleDecalMaterial = nullptr;
+
+	/** AFFF köpük çarpınca zeminde biriken köpük tabakası decali materyali */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|VFX")
+	UMaterialInterface* FoamBlanketDecalMaterial = nullptr;
+
+	/** 3D parabolik su/köpük/toz hüzmesi için materyaller */
+	UPROPERTY(Transient)
+	UMaterialInterface* WaterStreamMaterial = nullptr;
+
+	UPROPERTY(Transient)
+	UMaterialInterface* FoamStreamMaterial = nullptr;
+
+	UPROPERTY(Transient)
+	UMaterialInterface* DryChemStreamMaterial = nullptr;
+
+	UPROPERTY(Transient)
+	class UStaticMesh* StreamSegmentMesh = nullptr;
+
+	/** Hortum kıvrılması (kink) gibi dış etkilerden gelen basınç çarpanı (0.3 - 1.0) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Extinguisher|State")
+	float ExternalPressureMultiplier = 1.0f;
+
+	/** Yüksek basınçlı püskürtmede nozul geri tepme kuvveti */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|Physics", meta = (ClampMin = "0.0", ClampMax = "500.0"))
+	float RecoilPushbackStrength = 58.0f;
+
+	/** Eski debug çizimlerini göster (varsayılan kapalı — gerçekçi 3D hüzme + Niagara kullanılır) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|Debug")
+	bool bShowDebugSprayArc = false;
+
+	/** Son püskürtme çarpma noktası ve normali */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Extinguisher|State")
+	FVector LastImpactLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Extinguisher|State")
+	FVector LastImpactNormal = FVector::UpVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Extinguisher|State")
+	bool bHasValidImpact = false;
+
 	/** Püskürtme sesi (Gaz fısıltısı / Tazyikli su / Köpük sesi) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Extinguisher|Components")
 	UAudioComponent* SprayAudio;
@@ -62,6 +117,18 @@ public:
 	// ----------------- ÖZELLİKLER -----------------
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|Config")
 	EExtinguisherAgentType AgentType = EExtinguisherAgentType::DryChemicalPowder;
+
+	/** Nozul püskürtme geometrisi: Düz Tazyik (Jet) veya Geniş Sis Perdesi (Fog) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|Config")
+	ENozzleSprayPattern SprayPattern = ENozzleSprayPattern::StraightJet;
+
+	/** Düz Tazyik <-> Geniş Sis Perdesi arasında geçiş yap */
+	UFUNCTION(BlueprintCallable, Category = "Extinguisher|Actions")
+	ENozzleSprayPattern ToggleSprayPattern();
+
+	/** Aktif sis perdesi ısı kalkanı koruma oranını döndür (0.0 - 0.65) */
+	UFUNCTION(BlueprintPure, Category = "Extinguisher|Status")
+	float GetFogHeatShieldProtection() const;
 
 	/** Kalan su / ana söndürücü madde miktarı (Kg veya Litre) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Extinguisher|Config")
@@ -180,5 +247,22 @@ public:
 	bool HasAgentLeft() const { return CurrentCapacity > 0.0f; }
 
 private:
+	static constexpr int32 NumStreamSplineSegments = 8;
+	static constexpr int32 MaxActiveSurfaceDecals = 28;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USplineMeshComponent>> SprayStreamSegments;
+
+	UPROPERTY(Transient)
+	TArray<TWeakObjectPtr<ADecalActor>> SpawnedSurfaceDecals;
+
+	float SurfaceDecalCooldown = 0.0f;
+	float RecoilAnimTime = 0.0f;
+
+	void InitializeSprayStreamMeshes();
+	void HideSprayStreamMeshes();
+	void UpdateSprayStreamVisual(const TArray<FVector>& ArcPoints, float PressureFactor, float DeltaTime);
+	void SpawnSurfaceReactionDecal(const FVector& HitLoc, const FVector& HitNormal);
+	void ApplyNozzleRecoil(const FVector& AimDir, float PressureFactor, float DeltaTime);
 	void PerformSprayTrace(float DeltaTime);
 };
