@@ -20,6 +20,7 @@ class SIMULASYON_GAME_API UFireSimGameInstance : public UGameInstance
 
 public:
 	virtual void Init() override;
+	virtual void Shutdown() override;
 
 	// ----------------- AKTİF SENARYO DURUMU -----------------
 	UPROPERTY(BlueprintReadWrite, Category = "Scenario")
@@ -80,6 +81,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	void ApplyUserSettings();
+
+	/** Senaryo rekorlarını ve kullanıcı ayarlarını diske kaydeder */
+	UFUNCTION(BlueprintCallable, Category = "Save")
+	bool SaveProgress();
+
+	/** Diske kaydedilmiş senaryo rekorlarını ve kullanıcı ayarlarını yükler */
+	UFUNCTION(BlueprintCallable, Category = "Save")
+	void LoadProgress();
 
 	UFUNCTION(BlueprintPure, Category = "Scenario")
 	UScenarioDataAsset* FindScenarioByMapName(const FString& MapName) const;

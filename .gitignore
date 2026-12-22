@@ -37,9 +37,15 @@ Content/Modern_House_V1/
 Content/Mega_Street_Props_Pack/
 Content/Factory_Pack_V1/
 Content/DZ_Assets/
+Content/UI_SFX_Free_Pack/
+Content/FPS_Menu_Music_Vol_1/
+Content/FireSimulation/UI/Menu/Sesler/
 
 # Raw pre-import Poly Haven source archives (already imported into UE)
 Content/FireSimulation/ImportedAssets/Source/
 
 # Local video exports
 YouTube_Export/
+
+# Local screenshots
+Claude outputs/

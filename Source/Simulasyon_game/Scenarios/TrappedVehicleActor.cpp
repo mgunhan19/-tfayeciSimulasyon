@@ -4,6 +4,7 @@
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireAudioHelper.h"
+#include "FireHintSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -177,7 +178,7 @@ void ATrappedVehicleActor::Tick(float DeltaTime)
 
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(65, 0.15f, FColor::Orange,
+			UFireHintSubsystem::Show(this, 165, 0.15f, FColor::Orange,
 				FString::Printf(TEXT("%s %%%.0f"), *ActionTitle, StepProgress * 100.0f));
 		}
 
@@ -190,19 +191,16 @@ void ATrappedVehicleActor::Tick(float DeltaTime)
 				if (WheelChockRearMesh) WheelChockRearMesh->SetVisibility(true);
 				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), GetActorLocation(), 0.55f * UFireAudioHelper::GetEffectiveVolume(), 1.3f);
 				CurrentStep = EExtricationStep::DisconnectBattery;
-				if (GEngine) GEngine->AddOnScreenDebugMessage(65, 3.0f, FColor::Cyan, TEXT("✅ [1/4 TAMAM] Araç teker takozlarıyla sabitlendi! Şimdi aküyü kesin."));
 			}
 			else if (CurrentStep == EExtricationStep::DisconnectBattery)
 			{
 				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetElectricArcSound(), GetActorLocation(), 0.55f * UFireAudioHelper::GetEffectiveVolume(), 1.25f);
 				CurrentStep = EExtricationStep::BreakGlass;
-				if (GEngine) GEngine->AddOnScreenDebugMessage(65, 3.0f, FColor::Cyan, TEXT("✅ [2/4 TAMAM] Akü enerjisi kesildi (Airbag güvenli)! Şimdi yan camı kırın."));
 			}
 			else if (CurrentStep == EExtricationStep::BreakGlass)
 			{
 				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetGlassBreakSound(), GetActorLocation(), 1.0f * UFireAudioHelper::GetEffectiveVolume());
 				CurrentStep = EExtricationStep::HydraulicCutDoor;
-				if (GEngine) GEngine->AddOnScreenDebugMessage(65, 3.0f, FColor::Cyan, TEXT("✅ [3/4 TAMAM] Cam kontrollü kırıldı! Şimdi hidrolik kesiciyle kapıyı kesin."));
 			}
 			else if (CurrentStep == EExtricationStep::HydraulicCutDoor)
 			{
@@ -216,10 +214,6 @@ void ATrappedVehicleActor::Tick(float DeltaTime)
 					JammedDoorMesh->SetRelativeRotation(FRotator(85.0f, 24.0f, 0.0f));
 				}
 				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), GetActorLocation(), 1.05f * UFireAudioHelper::GetEffectiveVolume());
-				if (GEngine)
-				{
-					GEngine->AddOnScreenDebugMessage(65, 5.0f, FColor::Emerald, TEXT("✅ [4/4 KAPI SÖKÜLDÜ!] Protokol tamamlandı — yaralı sürücüyü [E] ile ambulansa taşıyın!"));
-				}
 				for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
 				{
 					It->TotalScore += 150;
@@ -237,7 +231,7 @@ void ATrappedVehicleActor::Tick(float DeltaTime)
 		}
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(65, 0.15f, FColor::Yellow, PromptTitle);
+			UFireHintSubsystem::Show(this, 165, 0.15f, FColor::Yellow, PromptTitle);
 		}
 	}
 }

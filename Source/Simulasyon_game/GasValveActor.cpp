@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GasValveActor.h"
+#include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireActor.h"
@@ -150,12 +151,6 @@ void AGasValveActor::TriggerGasExplosion()
 		}
 	}
 
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(33, 7.0f, FColor::Red,
-			TEXT("💥 [GAZ PATLAMASI!] Doğalgaz vanası kapatılmadığı için mutfakta gaz parlaması meydana geldi!"));
-	}
-
 	OnGasExplosion.Broadcast(this);
 }
 
@@ -180,12 +175,6 @@ void AGasValveActor::ShutOffGas(AFirefighterCharacter* Interactor)
 	if (GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireExtinguishedSound(), GetActorLocation(), 1.0f);
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(32, 5.0f, FColor::Emerald,
-			TEXT("🎛️ [DOĞALGAZ VANASI KAPATILDI] Mutfaktaki doğalgaz hattı güvenle kesildi! Patlama riski sıfırlandı."));
 	}
 
 	OnGasCut.Broadcast(this);

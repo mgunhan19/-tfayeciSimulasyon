@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CivilianVictim.h"
+#include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireActor.h"
 #include "FireAudioHelper.h"
@@ -530,12 +531,6 @@ void ACivilianVictim::StartAssisting(AFirefighterCharacter* Firefighter)
 	AssistingFirefighter = Firefighter;
 	bIsCurrentlyWalking = false;
 	SetBehaviorState(ECivilianBehaviorState::BeingAssisted);
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(10, 6.0f, FColor::Emerald,
-			FString::Printf(TEXT("🚑 [KOLUNA GİRİLDİ - %s] Kazazedeyi dışarıdaki YEŞİL AMBULANS BÖLGESİNE götür!"), *GetTriageLabel()));
-	}
 }
 
 void ACivilianVictim::StopAssisting()
@@ -570,12 +565,6 @@ void ACivilianVictim::CompleteRescue(FVector SafeLocation)
 	SetActorLocation(SafeLocation + FVector(0.0f, OffsetY, 85.0f));
 	SetActorRotation(FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
 	SetBehaviorState(ECivilianBehaviorState::Rescued);
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(10, 8.0f, FColor::Emerald,
-			FString::Printf(TEXT("🎉 [TAHLİYE BAŞARILI] %d. KAZAZEDE AMBULANSA TESLİM EDİLDİ! (+%d Puan)"), RescuedCount, GetRescueScoreValue()));
-	}
 
 	OnCivilianRescued.Broadcast(this);
 }

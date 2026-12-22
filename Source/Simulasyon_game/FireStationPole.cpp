@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireStationPole.h"
+#include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireAudioHelper.h"
@@ -191,7 +192,7 @@ void AFireStationPole::Tick(float DeltaTime)
 		if (GEngine)
 		{
 			const float ProgressPct = FMath::Clamp(1.0f - (RemainingZ / FMath::Max(1.0f, TopZ - BottomZ)), 0.0f, 1.0f) * 100.0f;
-			GEngine->AddOnScreenDebugMessage(53, 0.1f, FColor::Cyan,
+			UFireHintSubsystem::Show(this, 53, 0.1f, FColor::Cyan,
 				FString::Printf(TEXT("🚒 [DİREKTEN İNİŞ: %%%.0f] [S/F] Hızlan  |  [W] Eldiven Freni"), ProgressPct));
 		}
 
@@ -295,12 +296,6 @@ void AFireStationPole::EndSlide()
 	{
 		SlidingCharacter->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 		SlidingCharacter->GetCharacterMovement()->Velocity = FVector::ZeroVector;
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(51, 5.5f, FColor::Emerald,
-			TEXT("🏃 [GARAJA İNİLDİ!] Kontrol serbest! Önünüzdeki itfaiye aracına [E] ile binin!"));
 	}
 
 	AFirefighterCharacter* SlidChar = SlidingCharacter;

@@ -90,3 +90,11 @@ Başlangıçta açılan **Operasyon Senaryosu Seçim Menüsü** (`AFireSimulatio
 | `PASS_Alarm.wav`, `Heartbeat_Pulse.wav`, `T_SCBA_VisorOverlay`, `T_Visor_Condensation`, `M_PP_FLIR_Thermal` (Aşama 3) | `Content/FireSimulation/Audio/`, `UI/`, `Materials/` | Proje içi 48 kHz DSP sentez & UE 5.8 Post-Process FLIR materyali | CC0 1.0 Universal | NFPA PASS güvenlik alarmı, yüksek nabız kalp atışı, SCBA vizör buğulanması/isi ve gerçek Ironbow FLIR termal kamera |
 | `AAITrafficVehicleActor`, 3D Hidrant Besleme Hortumu & Araç Süspansiyon/Pompa Paneli (Aşama 4) | `Source/Simulasyon_game/AITrafficVehicleActor.h/.cpp`, `FireTruckVehicle.h/.cpp` | Proje Özgün C++ + UE 5.8 BasicShapes & `SM_HoseSegment` | Proje Özgün | Sirene sağa çekip yol veren AI trafik araçları, sokak hidrantından 3D besleme hortumu ve 8/12/16 Bar pompa paneli |
 | Senaryo Derinleştirmeleri & 112 Olay Sonrası Değerlendirme Raporu — AAR (Aşama 6) | `Scenarios/TrappedVehicleActor.*`, `Scenarios/WildfireWindController.*`, `FireMissionManager.*`, `FireSimulationHUD.*` | Proje Özgün C++ + UE 5.8 Niagara VFX | Proje Özgün | 4 aşamalı trafik kazası protokolü, orman yangını arazi eğimi & 3D Bambi Bucket helikopter, BLEVE varil basınç uyarısı ve 112 AAR raporu |
+
+## Ana Menü Varlıkları (Fab)
+
+| Varlık Adı | Dosya Yolu | Kaynak | Lisans | Bağlantı / Not |
+|---|---|---|---|---|
+| Fire Truck | `Content/Fab/Fire_Truck/` | CoDeXiTo (Fab) | CC BY | https://www.fab.com/listings/7e74d154-320d-4963-b39a-9b02bc15b7fb Yazar adı oyunda veya jenerikte belirtilmelidir |
+| UI SFX Free Pack | `Content/UI_SFX_Free_Pack/` | Skril Studio (Fab) | Lisans türü Fab sayfasında | https://www.fab.com/listings/a6ca37d8-2df5-42ac-905f-377e387b74ef |
+| 5 FREE FPS Menu Music Themes | `Content/FPS_Menu_Music_Vol_1/` | juanjo_sound (Fab) | Lisans türü Fab sayfasında | https://www.fab.com/listings/9ddd6c52-b3f0-4351-8659-4f39f4c054bc Yazar adının belirtilmesini istiyor |

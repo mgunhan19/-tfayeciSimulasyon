@@ -212,7 +212,7 @@ void AFireGearLockerActor::Tick(float DeltaTime)
 		AppliedStage = 1;
 		DressingPlayer->EquipTurnoutGearStage(1);
 		if (HangingJacketMesh) HangingJacketMesh->SetVisibility(false, true);
-		CurrentDressingStepLabel = TEXT("2/3 SCBA oksijen tupu ve maske takiliyor...");
+		CurrentDressingStepLabel = TEXT("2/3 Oksijen tüpü ve maske takılıyor...");
 		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(),
 			GetActorLocation(), 0.35f * UFireAudioHelper::GetEffectiveVolume(), 1.45f);
 	}
@@ -223,7 +223,7 @@ void AFireGearLockerActor::Tick(float DeltaTime)
 		AppliedStage = 2;
 		DressingPlayer->EquipTurnoutGearStage(2);
 		if (RackSCBATankMesh) RackSCBATankMesh->SetVisibility(false);
-		CurrentDressingStepLabel = TEXT("3/3 Kirmizi itfaiye kaski ve fener takiliyor...");
+		CurrentDressingStepLabel = TEXT("3/3 Kask ve fener takılıyor...");
 		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(),
 			GetActorLocation(), 0.38f * UFireAudioHelper::GetEffectiveVolume(), 1.60f);
 	}
@@ -249,8 +249,6 @@ void AFireGearLockerActor::Tick(float DeltaTime)
 			if (MgrIt->GetPriorityStepCount() == 0)
 			{
 				MgrIt->TotalScore += 100;
-				MgrIt->ActiveCommanderRadioText = TEXT("[OK] KOMUTAN: Kiyafet, kask ve SCBA hazir (+100 Puan)! Simdi istasyon direginden [F] ile garaja in!");
-				MgrIt->CommanderRadioTimer = 5.0f;
 			}
 			break;
 		}

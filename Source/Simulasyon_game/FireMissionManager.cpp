@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireMissionManager.h"
+#include "FireHintSubsystem.h"
 #include "Engine/Engine.h"
 #include "FireClassificationDataAsset.h"
 #include "MissionPriorityDataAsset.h"
@@ -729,11 +730,6 @@ void AFireMissionManager::RegisterFireActor(AFireActor* NewFire)
 		NewFire->OnFireExtinguished.AddDynamic(this, &AFireMissionManager::HandleFireExtinguished);
 		TotalFires++;
 
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 5.0f, FColor::Orange,
-				FString::Printf(TEXT("🔥 UYARI: Yangın yakındaki mobilyaya sıçradı! (Aktif Hedef: %d / %d)"), ExtinguishedFires, TotalFires));
-		}
 	}
 }
 
@@ -816,11 +812,6 @@ void AFireMissionManager::Tick(float DeltaTime)
 			if (USoundWave* RadioSnd = UFireAudioHelper::GetRadioStaticSound())
 			{
 				UGameplayStatics::PlaySound2D(this, RadioSnd, 0.65f * UFireAudioHelper::GetEffectiveVolume(), 1.15f);
-			}
-			if (GEngine)
-			{
-				GEngine->AddOnScreenDebugMessage(91, 6.0f, FColor::Emerald,
-					TEXT("✅ [OLAY YERİNE ULAŞILDI!] Araçtan inin ([E]), hortumu ([R]) veya merdiveni ([K]) kullanın!"));
 			}
 		}
 	}
@@ -989,20 +980,6 @@ void AFireMissionManager::HandleFireExtinguished(AFireActor* ExtinguishedFire)
 	TotalScore += 200;
 	CurrentSmokePercent = GetSmokePercentage();
 
-	if (GEngine)
-	{
-		if (ExtinguishedFires >= TotalFires || CurrentSmokePercent <= 0.01f)
-		{
-			GEngine->AddOnScreenDebugMessage(8, 7.0f, FColor::Emerald,
-				TEXT("✨ SON YANGIN SÖNDÜRÜLDÜ! Evdeki tüm duman tamamen bitti ve hava temizlendi!"));
-		}
-		else
-		{
-			GEngine->AddOnScreenDebugMessage(8, 4.0f, FColor::Cyan,
-				FString::Printf(TEXT("💨 Yangın söndürüldü! Duman azalıyor... Kalan Duman: %%%.0f"), CurrentSmokePercent));
-		}
-	}
-
 	CheckMissionSuccess();
 }
 
@@ -1050,9 +1027,6 @@ void AFireMissionManager::HandleEntryDoorBreached()
 		TotalScore += 120;
 	}
 	bEntryDoorBreached = true;
-	ShowHUDWarning(
-		TEXT("🚪 KAPI AÇILDI! Şimdi ÖNCE giriş holündeki ANA ELEKTRİK ŞALTERİNİ [E] ile kapatın!"),
-		4.2f, FLinearColor(1.0f, 0.88f, 0.15f, 1.0f));
 }
 
 void AFireMissionManager::ShowHUDWarning(const FString& Message, float Duration, FLinearColor Color)
@@ -1293,9 +1267,6 @@ void AFireMissionManager::RegisterVentilationOpening(const FVector& WindowLocati
 	else
 	{
 		TotalScore += 50;
-		ShowHUDWarning(
-			TEXT("💨 TAKTİK HAVALANDIRMA BAŞARILI (+50): Duman tahliyesi hızlandı, görüş açılıyor!"),
-			4.0f, FLinearColor(0.20f, 0.88f, 1.0f, 1.0f));
 	}
 }
 
@@ -1422,7 +1393,7 @@ void AFireMissionManager::UpdateStructuralCreaks(float DeltaTime)
 		{
 			CollapseStagesTriggered++;
 			ShowHUDWarning(
-				FString::Printf(TEXT("YAPISAL UYARI! Yapisal Butunluk: %%%.0f - Yangini hizla kontrol altina alin!"), StructuralIntegrityPercent),
+				FString::Printf(TEXT("Bina sağlamlığı %%%.0f. Yangını hızla kontrol altına al!"), StructuralIntegrityPercent),
 				3.5f, FLinearColor(1.0f, 0.45f, 0.08f, 1.0f));
 		}
 	}
@@ -1662,6 +1633,15 @@ void AFireMissionManager::InitializePriorityList()
 	bHasPriorityTargetLocation = false;
 	ActiveWaypointLabel.Empty();
 
+	// Hayvanlar bu yöneticiden önce doğduysa kendilerini kaydedemez; burada say (yoksa görev baştan tamam görünür)
+	if (TotalForestAnimals <= 0 && GetWorld())
+	{
+		for (TActorIterator<AForestAnimalActor> AnimalIt(GetWorld()); AnimalIt; ++AnimalIt)
+		{
+			TotalForestAnimals++;
+		}
+	}
+
 	// Her senaryo için güncel, kıyafet giyme ve senaryoya özgü öncelik adımlarını oluştur
 	TArray<FPriorityStepDef> SourceSteps = UMissionPriorityDataAsset::BuildDefaultPriorityStepsForScenario(ActiveScenario);
 
@@ -1725,7 +1705,7 @@ void AFireMissionManager::RecordSequenceViolation(const FString& CommanderWarnin
 {
 	SequenceViolationCount++;
 	TotalScore = FMath::Max(0, TotalScore - ScorePenalty);
-	ActiveCommanderRadioText = FString::Printf(TEXT("[!] SIRA IHLALI! %s (-%d Puan)"), *CommanderWarning, ScorePenalty);
+	ActiveCommanderRadioText = FString::Printf(TEXT("[!] SIRA İHLALİ! %s (-%d Puan)"), *CommanderWarning, ScorePenalty);
 	CommanderRadioTimer = 6.0f;
 	ShowHUDWarning(ActiveCommanderRadioText, 4.5f, FLinearColor(1.0f, 0.45f, 0.10f, 1.0f));
 
@@ -1804,8 +1784,8 @@ bool AFireMissionManager::ResolveActiveGuidanceTarget(uint8 TaskTypeRaw, FVector
 			{
 				OutLoc = LockerIt->GetActorLocation() + FVector(0.0f, 0.0f, 115.0f);
 				OutLabel = (ActiveScenario == EMissionScenario::CatRescue)
-					? TEXT("[E] KIYAFET, KASK VE ELDIVEN GIY")
-					: TEXT("[E] KIYAFET, KASK VE SCBA GIY");
+					? TEXT("[E] KIYAFET, KASK VE ELDİVEN GİY")
+					: TEXT("[E] KIYAFET, KASK VE SCBA GİY");
 				OutColor = FLinearColor(0.20f, 0.90f, 1.0f, 1.0f);
 				return true;
 			}
@@ -1816,13 +1796,13 @@ bool AFireMissionManager::ResolveActiveGuidanceTarget(uint8 TaskTypeRaw, FVector
 		OutLoc = IncidentLocation + FVector(0.0f, 0.0f, 120.0f);
 		switch (ActiveScenario)
 		{
-		case EMissionScenario::ForestWildfire:    OutLabel = TEXT("ORMAN YANGININA INTIKAL ET (RUZGAR USTU)"); break;
-		case EMissionScenario::CatRescue:         OutLabel = TEXT("CINAR AGACI KURTARMA ALANINA SUR"); break;
-		case EMissionScenario::TrafficAccident:   OutLabel = TEXT("OTOYOL KAZA ALANINA INTIKAL ET"); break;
+		case EMissionScenario::ForestWildfire:    OutLabel = TEXT("ORMAN YANGININA İNTİKAL ET (RÜZGÂR ÜSTÜ)"); break;
+		case EMissionScenario::CatRescue:         OutLabel = TEXT("ÇINAR AĞACI KURTARMA ALANINA SÜR"); break;
+		case EMissionScenario::TrafficAccident:   OutLabel = TEXT("OTOYOL KAZA ALANINA İNTİKAL ET"); break;
 		case EMissionScenario::ChemicalFactory:
-		case EMissionScenario::WarehouseChemical: OutLabel = TEXT("KIMYASAL HANGARA INTIKAL ET"); break;
-		case EMissionScenario::ApartmentFire:     OutLabel = TEXT("GUL APARTMANINA INTIKAL ET"); break;
-		default:                                  OutLabel = TEXT("OLAY YERINE INTIKAL ET"); break;
+		case EMissionScenario::WarehouseChemical: OutLabel = TEXT("KİMYASAL HANGARA İNTİKAL ET"); break;
+		case EMissionScenario::ApartmentFire:     OutLabel = TEXT("GÜL APARTMANINA İNTİKAL ET"); break;
+		default:                                  OutLabel = TEXT("OLAY YERİNE İNTİKAL ET"); break;
 		}
 		OutColor = FLinearColor(0.18f, 0.96f, 0.52f, 1.0f);
 		return true;
@@ -2024,19 +2004,19 @@ bool AFireMissionManager::ResolveActiveGuidanceTarget(uint8 TaskTypeRaw, FVector
 			const FString AgentTag = UFireClassificationDataAsset::GetAgentShortName(Rule.RecommendedAgent);
 			if (ActiveScenario == EMissionScenario::ForestWildfire)
 			{
-				OutLabel = TEXT("[SOL TIK] ORMAN YANGININI SU ILE SONDUR");
+				OutLabel = TEXT("[SOL TIK] ORMAN YANGININI SU İLE SÖNDÜR");
 			}
 			else if (ActiveScenario == EMissionScenario::TrafficAccident)
 			{
-				OutLabel = TEXT("[Q: KOPUK] ARAC YAKIT YANGININI SONDUR");
+				OutLabel = TEXT("[Q: KÖPÜK] ARAÇ YAKIT YANGININI SÖNDÜR");
 			}
 			else if (ActiveScenario == EMissionScenario::ChemicalFactory || ActiveScenario == EMissionScenario::WarehouseChemical)
 			{
-				OutLabel = TEXT("[Q: KURU TOZ/KOPUK] KIMYASAL VARILI SONDUR");
+				OutLabel = TEXT("[Q: KURU TOZ/KÖPÜK] KİMYASAL VARİLİ SÖNDÜR");
 			}
 			else
 			{
-				OutLabel = FString::Printf(TEXT("[Q: %s | SOL TIK] YANGINI SONDUR"), *AgentTag);
+				OutLabel = FString::Printf(TEXT("[Q: %s | SOL TIK] YANGINI SÖNDÜR"), *AgentTag);
 			}
 			OutColor = FLinearColor(1.0f, 0.30f, 0.10f, 1.0f);
 		}
@@ -2075,8 +2055,6 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 				Step.bCompletedInOrder = true;
 				TotalScore += Step.ProperOrderBonus;
 				ProperSequenceBonusEarned += Step.ProperOrderBonus;
-				ActiveCommanderRadioText = FString::Printf(TEXT("[OK] KOMUTAN: \"%s\" dogru sirada tamamlandi! (+%d Puan)"), *Step.StepTitle, Step.ProperOrderBonus);
-				CommanderRadioTimer = 4.5f;
 			}
 			else if (i > ActivePriorityIndex && ActivePriorityIndex < ActivePrioritySteps.Num())
 			{
@@ -2091,7 +2069,7 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 					 SkippedType == EPriorityTaskType::ExtinguishFires))
 				{
 					ActivePrioritySteps[ActivePriorityIndex].bSequenceViolated = true;
-					RecordSequenceViolation(FString::Printf(TEXT("Once \"%s\" tamamlanmaliydi!"), *SkippedStep.StepTitle), SkippedStep.ViolationPenalty);
+					RecordSequenceViolation(FString::Printf(TEXT("Önce \"%s\" tamamlanmalıydı!"), *SkippedStep.StepTitle), SkippedStep.ViolationPenalty);
 				}
 			}
 		}
@@ -2156,8 +2134,8 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 				{
 					ActivePriorityTargetLocation = LockerIt->GetActorLocation() + FVector(0.0f, 0.0f, 115.0f);
 					ActiveWaypointLabel = (ActiveScenario == EMissionScenario::CatRescue)
-						? TEXT("[E] KIYAFET, KASK VE ELDIVEN GIY")
-						: TEXT("[E] KIYAFET, KASK VE SCBA GIY");
+						? TEXT("[E] KIYAFET, KASK VE ELDİVEN GİY")
+						: TEXT("[E] KIYAFET, KASK VE SCBA GİY");
 					ActiveGuidanceColor = FLinearColor(0.20f, 0.90f, 1.0f, 1.0f);
 					bHasPriorityTargetLocation = true;
 					break;
@@ -2171,7 +2149,7 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 			for (TActorIterator<AFireStationPole> PoleIt(World); PoleIt; ++PoleIt)
 			{
 				ActivePriorityTargetLocation = PoleIt->GetActorLocation() + FVector(0.0f, 0.0f, PoleIt->TopZ + 45.0f);
-				ActiveWaypointLabel = TEXT("[F] ISTASYON DIREGINDEN IN");
+				ActiveWaypointLabel = TEXT("[F] İSTASYON DİREĞİNDEN İN");
 				ActiveGuidanceColor = FLinearColor(1.0f, 0.86f, 0.15f, 1.0f);
 				bHasPriorityTargetLocation = true;
 				break;
@@ -2246,7 +2224,7 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 		// Adım başına bir kez komutan telsiz hatırlatması ver
 		if (TimeOnCurrentPriorityStep - DeltaTime < RadioDelay)
 		{
-			ActiveCommanderRadioText = FString::Printf(TEXT("[TELSIZ] %s"), *CurrentStep.RadioReminderText);
+			ActiveCommanderRadioText = FString::Printf(TEXT("[TELSİZ] %s"), *CurrentStep.RadioReminderText);
 			CommanderRadioTimer = 6.5f;
 			if (USoundWave* RadioSnd = UFireAudioHelper::GetRadioStaticSound())
 			{
@@ -2307,16 +2285,16 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 				switch (ActiveScenario)
 				{
 				case EMissionScenario::ForestWildfire:
-					return TEXT("ORMAN YANGINI: Once mavi isikli KIRMIZI DOLABA git ve [E] ile kiyafet, kask ve SCBA giy!");
+					return TEXT("ORMAN YANGINI: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile kıyafet, kask ve SCBA giy!");
 				case EMissionScenario::CatRescue:
-					return TEXT("KEDI KURTARMA: Once mavi isikli KIRMIZI DOLABA git ve [E] ile koruyucu kiyafet ve kaskini giy!");
+					return TEXT("KEDİ KURTARMA: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile koruyucu kıyafet ve kaskını giy!");
 				case EMissionScenario::TrafficAccident:
-					return TEXT("TRAFIK KAZASI: Once mavi isikli KIRMIZI DOLABA git ve [E] ile kiyafet, kask ve SCBA giy!");
+					return TEXT("TRAFİK KAZASI: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile kıyafet, kask ve SCBA giy!");
 				case EMissionScenario::ChemicalFactory:
 				case EMissionScenario::WarehouseChemical:
-					return TEXT("KIMYASAL YANGIN: Zehirli gaz tehlikesi! Once mavi isikli dolaptan [E] ile SCBA ve kiyafet giy!");
+					return TEXT("KİMYASAL YANGIN: Zehirli gaz tehlikesi! Önce mavi ışıklı dolaptan [E] ile SCBA ve kıyafet giy!");
 				default:
-					return TEXT("ISTASYON: Once mavi isikli KIRMIZI DOLABA git ve [E] ile kiyafet, kask ve SCBA tupunu giy!");
+					return TEXT("İSTASYON: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile kıyafet, kask ve SCBA tüpünü giy!");
 				}
 			}
 		}
@@ -2326,7 +2304,7 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 	{
 		for (TActorIterator<AFireStationPole> PoleIt(World); PoleIt; ++PoleIt)
 		{
-			return TEXT("ISTASYON: Techizat hazir! Sari isikli ISTASYON DIREGINE gidip [F] ile garaja in!");
+			return TEXT("İSTASYON: Teçhizat hazır! Sarı ışıklı İSTASYON DİREĞİNE gidip [F] ile garaja in!");
 		}
 	}
 
@@ -2334,14 +2312,14 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 	{
 		if (FF)
 		{
-			return FString::Printf(TEXT("INTIKAL (%s): Mavi isikli ITFAIYE ARACINA [E] ile bin!"), *GetScenarioDisplayName());
+			return FString::Printf(TEXT("İNTİKAL (%s): Mavi ışıklı İTFAİYE ARACINA [E] ile bin!"), *GetScenarioDisplayName());
 		}
-		return FString::Printf(TEXT("INTIKAL (%s): Yesil yonlendirme oklarini takip ederek olay yerine sur! (Kalan: %.0f m)"), *GetScenarioDisplayName(), GetDistanceToIncidentMeters());
+		return FString::Printf(TEXT("İNTİKAL (%s): Yeşil yönlendirme oklarını takip ederek olay yerine sür! (Kalan: %.0f m)"), *GetScenarioDisplayName(), GetDistanceToIncidentMeters());
 	}
 
 	if (bArrivedAtScene && FF == nullptr)
 	{
-		return TEXT("OLAY YERINE ULASILDI! [E] tusuna basarak ITFAIYE ARACINDAN IN!");
+		return TEXT("OLAY YERİNE ULAŞILDI! [E] tuşuna basarak İTFAİYE ARACINDAN İN!");
 	}
 
 	if (ActivePrioritySteps.IsValidIndex(ActivePriorityIndex))
@@ -2353,57 +2331,57 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 		case EPriorityTaskType::BreachEntryDoor:
 			if (EntryBreachDoor && EntryBreachDoor->bTriedOpeningOnce)
 			{
-				return TEXT("ONCELIK: Kapi sikismis! [E] BASILI TUTARAK zorla ac veya [2] Itfaiye Baltasi ile kir ([T]: Isi Testi)!");
+				return TEXT("ÖNCELİK: Kapı sıkışmış! [E] BASILI TUTARAK zorla aç veya [2] İtfaiye Baltası ile kır ([T]: Isı Testi)!");
 			}
-			return TEXT("ONCELIK: Turuncu isikli APARTMAN GIRIS KAPISINA git ve [E] ile acmayi dene!");
+			return TEXT("ÖNCELİK: Turuncu ışıklı APARTMAN GİRİŞ KAPISINA git ve [E] ile açmayı dene!");
 
 		case EPriorityTaskType::ShutOffElectricity:
 			if (ActiveScenario == EMissionScenario::ChemicalFactory || ActiveScenario == EMissionScenario::WarehouseChemical)
 			{
-				return TEXT("ONCELIK: Hangar giris sol duvarindaki sari isikli ANA ELEKTRIK PANOSUNU [E] ile kapat!");
+				return TEXT("ÖNCELİK: Hangar giriş sol duvarındaki sarı ışıklı ANA ELEKTRİK PANOSUNU [E] ile kapat!");
 			}
 			if (ActiveScenario == EMissionScenario::ElectricalFire)
 			{
-				return TEXT("KRITIK ONCELIK: Elektrik yanginina su sikmadan ONCE sari isikli ANA SALTERI [E] ile kes!");
+				return TEXT("KRİTİK ÖNCELİK: Elektrik yangınına su sıkmadan ÖNCE sarı ışıklı ANA ŞALTERİ [E] ile kes!");
 			}
-			return TEXT("ONCELIK: ILK ONCE sari isikli ANA ELEKTRIK SALTERINI [E] ile kapat (Carpilma riskini onle)!");
+			return TEXT("ÖNCELİK: İLK ÖNCE sarı ışıklı ANA ELEKTRİK ŞALTERİNİ [E] ile kapat (Çarpılma riskini önle)!");
 
 		case EPriorityTaskType::ShutOffGas:
 			if (ActiveScenario == EMissionScenario::ChemicalFactory || ActiveScenario == EMissionScenario::WarehouseChemical)
 			{
-				return TEXT("ONCELIK: BLEVE patlama riskine karsi turuncu isikli KIMYASAL GAZ VANASINI [E] ile kapat!");
+				return TEXT("ÖNCELİK: BLEVE patlama riskine karşı turuncu ışıklı KİMYASAL GAZ VANASINI [E] ile kapat!");
 			}
 			if (ActiveScenario == EMissionScenario::GasLeakEmergency)
 			{
-				return TEXT("KRITIK ONCELIK: Patlama riski! Ilk is turuncu isikli ANA DOGALGAZ VANASINI [E] ile kapat!");
+				return TEXT("KRİTİK ÖNCELİK: Patlama riski! İlk iş turuncu ışıklı ANA DOĞALGAZ VANASINI [E] ile kapat!");
 			}
-			return TEXT("ONCELIK: SIMDI turuncu isikli ANA DOGALGAZ VANASINI [E] ile kapat (Patlama riskini onle)!");
+			return TEXT("ÖNCELİK: ŞİMDİ turuncu ışıklı ANA DOĞALGAZ VANASINI [E] ile kapat (Patlama riskini önle)!");
 
 		case EPriorityTaskType::RescueAnimals:
-			return TEXT("ORMAN ONCELIGI: Yesil isikli okun gosterdigi orman hayvanlarina yaklasip [H] ile guvenli alana yonlendir!");
+			return TEXT("ORMAN ÖNCELİĞİ: Yeşil ışıklı okun gösterdiği orman hayvanlarına yaklaşıp [H] ile güvenli alana yönlendir!");
 
 		case EPriorityTaskType::RescueCivilians:
 			if (FF && FF->AssistedVictim)
 			{
-				return TEXT("TASIYORSUN: Yarali sivili disaridaki YESIL ISIKLI TAHLIYE ALANINA gotur!");
+				return TEXT("TAŞIYORSUN: Yaralı sivili dışarıdaki YEŞİL IŞIKLI TAHLİYE ALANINA götür!");
 			}
 			if (ActiveScenario == EMissionScenario::NightMultiVictim)
 			{
-				return TEXT("GECE KURTARMA: [3] ile TERMAL KAMERAYI ac, yesil isikli sivilleri [E] ile alip tahliye alanina tasi!");
+				return TEXT("GECE KURTARMA: [3] ile TERMAL KAMERAYI aç, yeşil ışıklı sivilleri [E] ile alıp tahliye alanına taşı!");
 			}
 			if (ActiveScenario == EMissionScenario::ForestWildfire)
 			{
-				return TEXT("ORMAN KURTARMA: Kamp cadirlarindaki mahsur kampcilari [E] ile alip yesil tahliye alanina tasi!");
+				return TEXT("ORMAN KURTARMA: Kamp çadırlarındaki mahsur kampçıları [E] ile alıp yeşil tahliye alanına taşı!");
 			}
 			if (ActiveScenario == EMissionScenario::TrafficAccident)
 			{
-				return TEXT("KAZA KURTARMA: Yarali surucuyu [E] ile omuzla ve yesil ambulans tahliye alanina tasi!");
+				return TEXT("KAZA KURTARMA: Yaralı sürücüyü [E] ile omuzla ve yeşil ambulans tahliye alanına taşı!");
 			}
 			if (ActiveScenario == EMissionScenario::ChemicalFactory || ActiveScenario == EMissionScenario::WarehouseChemical)
 			{
-				return TEXT("FABRIKA KURTARMA: Hangardaki iscileri [E] ile alip disaridaki yesil tahliye alanina cikar!");
+				return TEXT("FABRİKA KURTARMA: Hangardaki işçileri [E] ile alıp dışarıdaki yeşil tahliye alanına çıkar!");
 			}
-			return TEXT("ONCELIK: Yesil isikli okun gosterdigi sivile yaklas, [E] ile al ve tahliye alanina tasi!");
+			return TEXT("ÖNCELİK: Yeşil ışıklı okun gösterdiği sivile yaklaş, [E] ile al ve tahliye alanına taşı!");
 
 		case EPriorityTaskType::RescueCat:
 		{
@@ -2414,59 +2392,59 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 
 			if (Cat && Cat->CatState == ECatRescueState::CarriedByFirefighter)
 			{
-				return TEXT("SON ADIM: Kucagindaki kediyi yesil isikli SAHIBININ TESLIM ALANINA gotur!");
+				return TEXT("SON ADIM: Kucağındaki kediyi yeşil ışıklı SAHİBİNİN TESLİM ALANINA götür!");
 			}
 			if (Ladder && Ladder->LadderState == ELadderState::MountedOnTruck)
 			{
-				return TEXT("KEDI KURTARMA: Itfaiye aracina yaklas ve [K] ile TELESKOPIK MERDIVENI indir!");
+				return TEXT("KEDİ KURTARMA: İtfaiye aracına yaklaş ve [K] ile TELESKOPİK MERDİVENİ indir!");
 			}
 			if (Ladder && Ladder->LadderState == ELadderState::CarriedByPlayer)
 			{
-				return TEXT("KEDI KURTARMA: Sari isikli cinar agaci dibine gel ve [K] ile MERDIVENI AGACA SABITLE!");
+				return TEXT("KEDİ KURTARMA: Sarı ışıklı çınar ağacı dibine gel ve [K] ile MERDİVENİ AĞACA SABİTLE!");
 			}
-			return TEXT("KEDI KURTARMA: Merdivenden [F] ile tirman, [W/S] yukari cik ve [E] ile kediyi kucagina al!");
+			return TEXT("KEDİ KURTARMA: Merdivenden [F] ile tırman, [W/S] yukarı çık ve [E] ile kediyi kucağına al!");
 		}
 
 		case EPriorityTaskType::VehicleExtrication:
-			return TEXT("OTOYOL KURTARMA: Mavi isikli sikismis aracin yaninda [E] BASILI TUTARAK takoz/aku/cam/hidrolik kesiciyi tamamla!");
+			return TEXT("OTOYOL KURTARMA: Mavi ışıklı sıkışmış aracın yanında [E] BASILI TUTARAK takoz/akü/cam/hidrolik kesiciyi tamamla!");
 
 		case EPriorityTaskType::ExtinguishFires:
 			if (FF && !FF->bHasTruckHose)
 			{
 				if (FF->bHoseDroppedOnGround)
 				{
-					return TEXT("ONCELIK: Mavi isikli yerde biraktigin HORTUMU [R] ile tekrar al!");
+					return TEXT("ÖNCELİK: Mavi ışıklı yerde bıraktığın HORTUMU [R] ile tekrar al!");
 				}
-				return TEXT("ONCELIK: Once mavi isikli itfaiye aracinin yanina gidip [R] tusuyla HORTUMU CEK!");
+				return TEXT("ÖNCELİK: Önce mavi ışıklı itfaiye aracının yanına gidip [R] tuşuyla HORTUMU ÇEK!");
 			}
 			if (ActiveScenario == EMissionScenario::ForestWildfire)
 			{
-				return TEXT("ORMAN YANGINI: Ruzgar ustunden yaklas, [Q] ile SU sec ve Sol Tik ile yangin hattini durdur!");
+				return TEXT("ORMAN YANGINI: Rüzgâr üstünden yaklaş, [Q] ile SU seç ve Sol Tık ile yangın hattını durdur!");
 			}
 			if (ActiveScenario == EMissionScenario::TrafficAccident)
 			{
-				return TEXT("ARAC YANGINI: Yakit alevinde SU kullanma! [Q] ile KOPUK sec ve Sol Tik ile araclari sondur!");
+				return TEXT("ARAÇ YANGINI: Yakıt alevinde SU kullanma! [Q] ile KÖPÜK seç ve Sol Tık ile araçları söndür!");
 			}
 			if (ActiveScenario == EMissionScenario::ChemicalFactory || ActiveScenario == EMissionScenario::WarehouseChemical)
 			{
-				return TEXT("KIMYASAL YANGIN: SU tepkime yapar! [Q] ile KURU TOZ/KOPUK sec ve Sol Tik ile varilleri sondur!");
+				return TEXT("KİMYASAL YANGIN: SU tepkime yapar! [Q] ile KURU TOZ/KÖPÜK seç ve Sol Tık ile varilleri söndür!");
 			}
 			if (ActiveScenario == EMissionScenario::KitchenFire)
 			{
-				return TEXT("MUTFAK YAG YANGINI: ASLA SU SIKMA! [Q] ile KOPUK veya KURU TOZ secip ocagi sondur!");
+				return TEXT("MUTFAK YAĞ YANGINI: ASLA SU SIKMA! [Q] ile KÖPÜK veya KURU TOZ seçip ocağı söndür!");
 			}
 			if (ActiveScenario == EMissionScenario::ElectricalFire)
 			{
-				return TEXT("ELEKTRIK YANGINI: [Q] ile KURU TOZ secip Sol Tik ile pano yanginini sondur!");
+				return TEXT("ELEKTRİK YANGINI: [Q] ile KURU TOZ seçip Sol Tık ile pano yangınını söndür!");
 			}
-			return TEXT("ONCELIK: Kirmizi isikli yangin odagina Sol Tik ile mudahale et! (Asagidaki onerilen maddeyi [Q] ile sec)");
+			return TEXT("ÖNCELİK: Kırmızı ışıklı yangın odağına Sol Tık ile müdahale et! (Aşağıdaki önerilen maddeyi [Q] ile seç)");
 
 		default:
 			return Step.StepTitle;
 		}
 	}
 
-	return TEXT("Tum gorevler tamamlandi!");
+	return TEXT("Tüm görevler tamamlandı!");
 }
 
 FString AFireMissionManager::GetRecommendedToolInstruction() const
@@ -2477,22 +2455,22 @@ FString AFireMissionManager::GetRecommendedToolInstruction() const
 	// Kıyafet giyme aşamasındaysa senaryo ekipman hazırlığı göster
 	if (FF && !FF->bHasEquippedTurnoutGear)
 	{
-		return TEXT("HAZIRLIK: [E] Kirmizi Dolaptan Kiyafet/SCBA/Kask Giy  ->  [F] Direkten In  ->  [E] Araca Bin");
+		return TEXT("HAZIRLIK: [E] Kırmızı Dolaptan Kıyafet/SCBA/Kask Giy  ->  [F] Direkten İn  ->  [E] Araca Bin");
 	}
 
 	if (ActiveScenario == EMissionScenario::CatRescue)
 	{
-		return TEXT("GEREKLI EKIPMAN: [K] Teleskopik Merdiven  |  [F] Tirman  |  [E] Kediyi Al (Hortum gerekmez)");
+		return TEXT("GEREKLİ EKİPMAN: [K] Teleskopik Merdiven  |  [F] Tırman  |  [E] Kediyi Al (Hortum gerekmez)");
 	}
 
 	if (ActiveScenario == EMissionScenario::TrafficAccident && !bVehicleDoorCut && ExtinguishedFires >= TotalFires && TotalFires > 0)
 	{
-		return TEXT("GEREKLI EKIPMAN: [E] Basili Tut -> Takoz / Aku / Cam Kirma / Hidrolik Kapi Kesici");
+		return TEXT("GEREKLİ EKİPMAN: [E] Basılı Tut -> Takoz / Akü / Cam Kırma / Hidrolik Kapı Kesici");
 	}
 
 	if (ActiveScenario == EMissionScenario::NightMultiVictim && RescuedCivilians < TotalCivilians)
 	{
-		return TEXT("GECE EKIPMANI: [3] FLIR Termal Kamera (Sivilleri bul)  |  [E] Sivil Kurtar  |  [R] Hortum");
+		return TEXT("GECE EKİPMANI: [3] FLIR Termal Kamera (Sivilleri bul)  |  [E] Sivil Kurtar  |  [R] Hortum");
 	}
 
 	const FFireClassRule Rule = UFireClassificationDataAsset::GetDefaultRuleForClass(ActiveFireClass);
@@ -2505,11 +2483,11 @@ FString AFireMissionManager::GetRecommendedToolInstruction() const
 		const FString CurName = UFireClassificationDataAsset::GetAgentShortName(CurAgent);
 		if (CurAgent != Rule.RecommendedAgent)
 		{
-			return FString::Printf(TEXT("[!] YANLIS SECIM (%s)! Bu %s yangini icin [Q] tusuyla [%s] sec!"), *CurName, *FireClassTag, *RecAgentName);
+			return FString::Printf(TEXT("[!] YANLIŞ SEÇİM (%s)! Bu %s yangını için [Q] tuşuyla [%s] seç!"), *CurName, *FireClassTag, *RecAgentName);
 		}
-		return FString::Printf(TEXT("[OK] DOGRU MADDE SECILI: [%s] (%s) - Sol Tik ile sondur!"), *RecAgentName, *FireClassTag);
+		return FString::Printf(TEXT("[OK] DOĞRU MADDE SEÇİLİ: [%s] (%s) - Sol Tık ile söndür!"), *RecAgentName, *FireClassTag);
 	}
 
-	return FString::Printf(TEXT("YANGIN SINIFI: %s  |  ONERILEN MADDE: [%s] ([R] Hortum Cek -> [Q] Madde Sec)"), *FireClassTag, *RecAgentName);
+	return FString::Printf(TEXT("YANGIN SINIFI: %s  |  ÖNERİLEN MADDE: [%s] ([R] Hortum Çek -> [Q] Madde Seç)"), *FireClassTag, *RecAgentName);
 }
 

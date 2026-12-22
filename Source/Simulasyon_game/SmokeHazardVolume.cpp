@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SmokeHazardVolume.h"
+#include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/PostProcessComponent.h"
@@ -65,11 +66,6 @@ void ASmokeHazardVolume::OnOverlapBegin(UPrimitiveComponent* OverlappedComp, AAc
 	if (AFirefighterCharacter* Firefighter = Cast<AFirefighterCharacter>(OtherActor))
 	{
 		Firefighter->SetInSmokeZone(true);
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(7, 4.0f, FColor::Orange,
-				TEXT("⚠️ YOĞUN DUMAN BÖLGESİNE GİRİLDİ! Oksijen tüpü devrede. El Fenerini Açık Tutun [F]!"));
-		}
 	}
 }
 
@@ -78,10 +74,6 @@ void ASmokeHazardVolume::OnOverlapEnd(UPrimitiveComponent* OverlappedComp, AActo
 	if (AFirefighterCharacter* Firefighter = Cast<AFirefighterCharacter>(OtherActor))
 	{
 		Firefighter->SetInSmokeZone(false);
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(7, 3.0f, FColor::Cyan, TEXT("✅ Duman bölgesinden çıkıldı. Temiz hava."));
-		}
 	}
 }
 

@@ -36,6 +36,7 @@ struct FWildfireGridCell
 	float HeatAccum = 0.0f;     // 0..100 -> 100 olunca tutuşur
 	bool bHasFire = false;
 	bool bSimplifiedFar = false;
+	bool bBurnable = true;      // false = hortumun yetişemeyeceği yükseklik, burada yangın çıkmaz
 };
 
 /**
@@ -120,6 +121,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Grid", meta = (ClampMin = "4", ClampMax = "20"))
 	int32 GridHalfExtentCells = 10;
 
+	/** Yangının oturabileceği zemin aktörlerinin etiketi (ağaç, çadır, araç tepesi zemin sayılmaz) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Grid")
+	FName GroundActorTag = FName(TEXT("YanginZemini"));
+
+	/** Bu aktörün yüksekliğinden en fazla bu kadar yukarıda yangın çıkabilir (cm) — hortum yetişsin diye */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Grid", meta = (ClampMin = "50.0", ClampMax = "2000.0"))
+	float MaxFireHeightCm = 350.0f;
+
 	/** Rüzgâr yönünde yayılma hız çarpanı */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "1.0", ClampMax = "8.0"))
 	float DownwindSpreadMultiplier = 4.6f;
@@ -133,6 +142,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "1", ClampMax = "40"))
 	int32 MaxExtraWildfires = 24;
+
+	/** Oyuncu olay yerine varmadan önce çıkabilecek en fazla ek yangın sayısı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "0", ClampMax = "40"))
+	int32 MaxWildfiresBeforeArrival = 4;
+
+	/** İki yeni yangın arasında geçmesi gereken en kısa süre (sn) — yangınlar bir anda çoğalmasın */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "0.0", ClampMax = "60.0"))
+	float MinSecondsBetweenNewFires = 6.0f;
+
+	/** Oyuncu olay yerine bu kadar yaklaşınca (m) asıl yayılma başlar */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "5.0", ClampMax = "100.0"))
+	float SpreadUnlockDistanceMeters = 30.0f;
 
 	/** Uzaktaki yangınların basitleştirilmiş simülasyona geçme mesafesi (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Performance", meta = (ClampMin = "1500.0", ClampMax = "12000.0"))
@@ -218,6 +239,8 @@ private:
 	float EmberTimer = 4.0f;
 	float HeliTimer = 32.0f;
 	int32 SpawnedWildfireCount = 0;
+	bool bFullSpreadUnlocked = false;
+	double LastWildfireSpawnTime = -1000.0;
 	bool bTriggeredArrivalAnimalIgnition = false;
 
 	// 3D Helikopter uçuş geçiş durumu
@@ -236,12 +259,17 @@ private:
 	TArray<FAirborneEmber> ActiveEmbers;
 
 	FIntPoint WorldToGridCoord(const FVector& WorldPos) const;
+	/** Verilen XY noktasındaki gerçek zemini bulur (ağaç tepelerini atlar). Hortum yetişemeyecek kadar yüksekse false döner */
+	bool FindReachableGround(const FVector& WorldLocation, FVector& OutGround) const;
 	void InitializeFireGrid();
 	void UpdateDynamicWind(float DeltaTime);
 	void UpdateFireGridSimulation(float DeltaTime);
 	void UpdateEmbers(float DeltaTime);
 	void UpdateDownwindSmokeDrift(float DeltaTime);
 	void TryWindDrivenSpread();
+
+	/** Şu an geçerli ek yangın sınırı: varıştan önce düşük, sonra tam */
+	int32 GetCurrentWildfireLimit() const;
 	void TriggerHelicopterWaterDrop();
 	void CheckWaterSourceRefill(float DeltaTime);
 };

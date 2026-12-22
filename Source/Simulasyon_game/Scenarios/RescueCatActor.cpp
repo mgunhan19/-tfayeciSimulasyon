@@ -4,6 +4,7 @@
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireAudioHelper.h"
+#include "FireHintSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
@@ -179,16 +180,12 @@ void ARescueCatActor::Tick(float DeltaTime)
 		{
 			if (GEngine)
 			{
-				GEngine->AddOnScreenDebugMessage(62, 0.15f, FColor::Yellow, TEXT("🐱 [KORKMUŞ KEDİ] [E] Sakinleştir ve Kucağına Al!"));
+				UFireHintSubsystem::Show(this, 162, 0.15f, FColor::Yellow, TEXT("🐱 [KORKMUŞ KEDİ] [E] Sakinleştir ve Kucağına Al!"));
 			}
 			if (PC->WasInputKeyJustPressed(EKeys::E))
 			{
 				CatState = ECatRescueState::CarriedByFirefighter;
 				Carrier = Player;
-				if (GEngine)
-				{
-					GEngine->AddOnScreenDebugMessage(62, 5.0f, FColor::Emerald, TEXT("🐱 Kedi sakinleşti ve kucağınızda! [S] ile merdivenden inip bahçedeki sahibine teslim edin."));
-				}
 			}
 		}
 	}
@@ -202,10 +199,6 @@ void ARescueCatActor::Tick(float DeltaTime)
 		{
 			CatState = ECatRescueState::DeliveredToOwner;
 			SetActorLocation(OwnerDeliveryLocation + FVector(0.0f, 0.0f, 30.0f));
-			if (GEngine)
-			{
-				GEngine->AddOnScreenDebugMessage(62, 5.0f, FColor::Emerald, TEXT("🎉 KEDİ GÜVENLE SAHİBİNE TESLİM EDİLDİ!"));
-			}
 			for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
 			{
 				It->NotifyCatRescued();

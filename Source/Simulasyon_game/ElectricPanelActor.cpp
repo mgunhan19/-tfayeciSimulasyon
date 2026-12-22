@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ElectricPanelActor.h"
+#include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireActor.h"
@@ -153,7 +154,7 @@ void AElectricPanelActor::TriggerElectricalFire()
 
 	if (GEngine)
 	{
-		GEngine->AddOnScreenDebugMessage(34, 7.0f, FColor::Red,
+		UFireHintSubsystem::Show(this, 34, 7.0f, FColor::Red,
 			TEXT("⚡🔥 [ELEKTRİK YANGINI!] Şalter indirilmediği için elektrik panosu tutuştu! Su sıkmayın, önce şalteri kesin!"));
 	}
 
@@ -198,12 +199,6 @@ void AElectricPanelActor::CutPower(AFirefighterCharacter* Interactor)
 	if (GetWorld())
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireExtinguishedSound(), GetActorLocation(), 1.0f);
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(31, 5.0f, FColor::Emerald,
-			TEXT("⚡ [ANA ELEKTRİK ŞALTERİ İNDİRİLDİ] Binanın elektriği başarıyla kesildi! Elektrik çarpması tehlikesi önlendi."));
 	}
 
 	OnElectricCut.Broadcast(this);

@@ -5,6 +5,7 @@
 #include "FireTruckVehicle.h"
 #include "RescueCatActor.h"
 #include "FireAudioHelper.h"
+#include "FireHintSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -145,7 +146,7 @@ void ATelescopicLadderActor::Tick(float DeltaTime)
 		{
 			if (GEngine)
 			{
-				GEngine->AddOnScreenDebugMessage(61, 0.15f, FColor::Yellow,
+				UFireHintSubsystem::Show(this, 161, 0.15f, FColor::Yellow,
 					TEXT("🪜 [ARAÇ MERDİVENİ] Merdiveni araçtan indirip taşımak için [K] tuşuna basın!"));
 			}
 			if (PC->WasInputKeyJustPressed(EKeys::K))
@@ -192,7 +193,7 @@ void ATelescopicLadderActor::Tick(float DeltaTime)
 			const FString Msg = bPlacementStable
 				? FString::Printf(TEXT("✅ [MERDİVEN STABİL — Açı: %.0f°] Ağaca yerleştirmek için [K] tuşuna basın!"), IdealPitch)
 				: TEXT("❌ [YERLEŞTİRİLEMEZ] Merdiveni yerleştirmek için kedinin olduğu dev ağaca yaklaşın (2–7m)!");
-			GEngine->AddOnScreenDebugMessage(61, 0.15f, bPlacementStable ? FColor::Emerald : FColor::Red, Msg);
+			UFireHintSubsystem::Show(this, 161, 0.15f, bPlacementStable ? FColor::Emerald : FColor::Red, Msg);
 		}
 
 		if (PC->WasInputKeyJustPressed(EKeys::K))
@@ -209,7 +210,7 @@ void ATelescopicLadderActor::Tick(float DeltaTime)
 			}
 			else if (GEngine)
 			{
-				GEngine->AddOnScreenDebugMessage(61, 2.0f, FColor::Red, TEXT("❌ Merdiven bu konumda stabil değil! Ağaca biraz daha yaklaşın."));
+				UFireHintSubsystem::Show(this, 163, 2.0f, FColor::Red, TEXT("❌ Merdiven bu konumda stabil değil! Ağaca biraz daha yaklaşın."));
 			}
 		}
 		return;
@@ -222,7 +223,7 @@ void ATelescopicLadderActor::Tick(float DeltaTime)
 		{
 			if (GEngine)
 			{
-				GEngine->AddOnScreenDebugMessage(61, 0.15f, FColor::Emerald,
+				UFireHintSubsystem::Show(this, 161, 0.15f, FColor::Emerald,
 					TEXT("🪜 [MERDİVEN SABİT] [F] Tırman  |  [K] Merdiveni Tekrar Eline Al"));
 			}
 			if (PC->WasInputKeyJustPressed(EKeys::F))
@@ -257,7 +258,7 @@ void ATelescopicLadderActor::Tick(float DeltaTime)
 
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(61, 0.15f, FColor::Cyan,
+			UFireHintSubsystem::Show(this, 161, 0.15f, FColor::Cyan,
 				FString::Printf(TEXT("🪜 [MERDİVENDE] Yükseklik: %%%.0f | [W] Yukarı | [S] Aşağı | [E] Kediyi Al | [F] İniş"), ClimbAlpha * 100.0f));
 		}
 

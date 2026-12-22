@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BreachDoorActor.h"
+#include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireActor.h"
@@ -325,11 +326,6 @@ void ABreachDoorActor::ApplyAxeHit(const FVector& ImpactPoint)
 	{
 		CompleteBreach(true);
 	}
-	else if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(63, 2.5f, FColor::Orange,
-			FString::Printf(TEXT("🪓 KAPI BALTAYLA ZORLANIYOR... %%%.0f (Bir darbe daha!)"), BreachProgressPercent));
-	}
 }
 
 void ABreachDoorActor::MarkHeatChecked()
@@ -345,8 +341,6 @@ void ABreachDoorActor::MarkHeatChecked()
 		for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
 		{
 			It->TotalScore += 75;
-			It->ActiveCommanderRadioText = TEXT("✅ KOMUTAN: Harika prosedür! Kapı ısı testi tamam (+75 Puan). Şimdi [E] basılı tutarak veya [2] Balta ile kapıyı aç!");
-			It->CommanderRadioTimer = 5.0f;
 			break;
 		}
 	}
@@ -410,14 +404,6 @@ void ABreachDoorActor::CompleteBreach(bool bByAxe)
 			MgrIt->HandleEntryDoorBreached();
 			break;
 		}
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(63, 4.5f, FColor::Emerald,
-			bByAxe
-				? TEXT("🪓 [KAPI KIRILDI!] Daire giriş kapısı baltayla açıldı! Şimdi sıradaki önceliğe geçin: ANA ELEKTRİK ŞALTERİNİ KAPATIN!")
-				: TEXT("🚪 [KAPI ZORLANARAK AÇILDI!] İçeri giriş sağlandı! Şimdi sıradaki öncelik: Giriş holündeki ANA ELEKTRİK ŞALTERİNİ [E] ile kapatın!"));
 	}
 
 	OnDoorBreached.Broadcast(this);

@@ -29,6 +29,7 @@
 #include "DrawDebugHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "FireSimulationHUD.h"
+#include "FireHintSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFireTruckVehicle::AFireTruckVehicle()
@@ -979,7 +980,7 @@ void AFireTruckVehicle::CyclePumpPressureStage()
 	PumpPressureStage = (PumpPressureStage + 1) % 3;
 
 	float TargetBar = 12.0f;
-	float RangeVal = 1250.0f;
+	float RangeVal = 1800.0f;
 	float PowerVal = 220.0f;
 	float DischargeVal = 18.0f;
 	FString StageName = TEXT("STANDART (12 Bar)");
@@ -987,7 +988,7 @@ void AFireTruckVehicle::CyclePumpPressureStage()
 	if (PumpPressureStage == 0)
 	{
 		TargetBar = 8.0f;
-		RangeVal = 960.0f;
+		RangeVal = 1400.0f;
 		PowerVal = 165.0f;
 		DischargeVal = 12.5f;
 		StageName = TEXT("EKONOMİK / TASARRUFLU (8 Bar)");
@@ -995,7 +996,7 @@ void AFireTruckVehicle::CyclePumpPressureStage()
 	else if (PumpPressureStage == 2)
 	{
 		TargetBar = 16.0f;
-		RangeVal = 1580.0f;
+		RangeVal = 2300.0f;
 		PowerVal = 285.0f;
 		DischargeVal = 24.5f;
 		StageName = TEXT("YÜKSEK TAZYİK / MAKSİMUM (16 Bar)");
@@ -1025,7 +1026,7 @@ void AFireTruckVehicle::CyclePumpPressureStage()
 
 	if (GEngine)
 	{
-		GEngine->AddOnScreenDebugMessage(46, 3.2f, FColor::Cyan,
+		UFireHintSubsystem::Show(this, 46, 3.2f, FColor::Cyan,
 			FString::Printf(TEXT("⚙️ [ARAÇ POMPA PANELİ] Basınç Kademesi: %s"), *StageName));
 	}
 }
@@ -1108,7 +1109,7 @@ bool AFireTruckVehicle::ToggleHydrantSupplyConnection()
 	{
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(47, 3.5f, FColor::Yellow,
+			UFireHintSubsystem::Show(this, 47, 3.5f, FColor::Yellow,
 				TEXT("🚒 [HİDRANT BULUNAMADI] İtfaiye aracını sokaktaki kırmızı yangın hidrantına 18m içine park edin!"));
 		}
 		return false;
@@ -1119,11 +1120,6 @@ bool AFireTruckVehicle::ToggleHydrantSupplyConnection()
 	if (USoundWave* Snd = UFireAudioHelper::GetFireSizzleSound())
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Snd, BestHydrant->GetActorLocation(), 0.75f * UFireAudioHelper::GetEffectiveVolume(), 0.85f);
-	}
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(47, 4.2f, FColor::Emerald,
-			TEXT("🚰 [HİDRANT BESLEME HATTI BAĞLANDI!] Şehir şebekesinden araca +120 L/sn sürekli su basılıyor!"));
 	}
 	return true;
 }
@@ -1139,11 +1135,6 @@ void AFireTruckVehicle::DisconnectHydrantSupply(bool bNotifyUser)
 	for (USplineMeshComponent* Seg : HydrantSupplySegments)
 	{
 		if (Seg) Seg->SetVisibility(false);
-	}
-	if (bNotifyUser && GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(47, 3.0f, FColor::Orange,
-			TEXT("🔌 [HİDRANT BESLEME HATTI AYRILDI] Araç kendi su tankından beslenmeye geçti."));
 	}
 }
 

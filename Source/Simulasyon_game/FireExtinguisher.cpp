@@ -33,6 +33,7 @@
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
 #include "FireAudioHelper.h"
+#include "FireHintSubsystem.h"
 
 AFireExtinguisher::AFireExtinguisher()
 {
@@ -172,7 +173,7 @@ void AFireExtinguisher::Tick(float DeltaTime)
 			OnExtinguisherDepleted.Broadcast(this);
 			if (GEngine)
 			{
-				GEngine->AddOnScreenDebugMessage(2, 3.0f, FColor::Red,
+				UFireHintSubsystem::Show(this, 2, 3.0f, FColor::Red,
 					FString::Printf(TEXT("⚠️ [%s TANKI BOŞALDI!] [Q] ile başka madde seçin veya su kaynağından doldurun!"),
 						*UFireClassificationDataAsset::GetAgentShortName(AgentType)));
 			}
@@ -253,7 +254,7 @@ void AFireExtinguisher::ConnectToFireTruckPump(AFireTruckVehicle* InTruck)
 		AgentType = EExtinguisherAgentType::Water;
 	}
 	ExtinguishPower = 220.0f;
-	SprayRange = 1250.0f;
+	SprayRange = 1800.0f;
 	SprayRadius = 85.0f;
 	MaxPressureBar = 12.0f;
 	CurrentPressureBar = 12.0f;
@@ -705,9 +706,9 @@ void AFireExtinguisher::PerformSprayTrace(float DeltaTime)
 
 	// 2. Parabolik Balistik İzleme + Duvar / Zemin / Kapı Engel Çarpışması (Su artık duvar içinden geçmez!)
 	const float LaunchSpeed = (AgentType == EExtinguisherAgentType::Water)
-		? FMath::Lerp(1150.0f, 2150.0f, PressureFactor)
+		? FMath::Lerp(1500.0f, 2700.0f, PressureFactor)
 		: (AgentType == EExtinguisherAgentType::Foam
-			? FMath::Lerp(950.0f, 1650.0f, PressureFactor)
+			? FMath::Lerp(1200.0f, 2100.0f, PressureFactor)
 			: FMath::Lerp(850.0f, 1350.0f, PressureFactor));
 	const float GravityZ = (AgentType == EExtinguisherAgentType::Water) ? -980.0f
 		: (AgentType == EExtinguisherAgentType::Foam ? -760.0f : -260.0f);
@@ -829,12 +830,16 @@ void AFireExtinguisher::PerformSprayTrace(float DeltaTime)
 			Fire->CoolHotGasesWithFog(DeltaTime);
 		}
 
-		const FVector FirePos = Fire->GetActorLocation() + FVector(0.0f, 0.0f, 35.0f);
+		// Alev bir nokta değil dikey bir sütundur: su alevin tepesine değse de söndürür
+		const FVector FlameBase = Fire->GetActorLocation() + FVector(0.0f, 0.0f, 35.0f);
+		const FVector FlameTop = FlameBase + FVector(0.0f, 0.0f, FMath::Lerp(50.0f, 230.0f, Fire->GetIntensityRatio()));
 		bool bFireHitByArc = false;
 
 		for (int32 i = 0; i + 1 < ArcPoints.Num(); ++i)
 		{
-			const FVector ClosestPt = FMath::ClosestPointOnSegment(FirePos, ArcPoints[i], ArcPoints[i + 1]);
+			FVector ClosestPt;
+			FVector FirePos;
+			FMath::SegmentDistToSegmentSafe(ArcPoints[i], ArcPoints[i + 1], FlameBase, FlameTop, ClosestPt, FirePos);
 			const float DistToJet = FVector::Dist(FirePos, ClosestPt);
 			if (DistToJet <= HitTubeRadius)
 			{

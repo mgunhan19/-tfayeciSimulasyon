@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireActor.h"
+#include "FireHintSubsystem.h"
 #include "FireClassificationDataAsset.h"
 #include "FireMissionManager.h"
 #include "FirefighterCharacter.h"
@@ -758,7 +759,6 @@ void AFireActor::CoolHotGasesWithFog(float DeltaTime)
 		{
 			for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
 			{
-				It->ShowHUDWarning(TEXT("❄️ GAZ SOĞUTMA BAŞARILI! Sis perdesi oda gazlarını soğuttu — Backdraft riski giderildi!"), 4.0f, FLinearColor(0.22f, 0.85f, 1.0f, 1.0f));
 				break;
 			}
 		}
@@ -895,13 +895,6 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 		{
 			SizzleAudio->SetVolumeMultiplier(UFireAudioHelper::GetEffectiveVolume() * 0.85f);
 			SizzleAudio->Play();
-		}
-
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(3, 0.2f, FColor(255, 190, 75),
-				FString::Printf(TEXT("💨 [KÖZ SOĞUTMA / OVERHAUL] Sıcaklık: %.0f°C → Hedef: <%.0f°C (%%%0.f)"),
-					EmberHeatCelsius, SafeCoolTemperatureCelsius, GetEmberCoolRatio() * 100.0f));
 		}
 
 		if (EmberHeatCelsius <= SafeCoolTemperatureCelsius)
@@ -1075,16 +1068,6 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 	{
 		SizzleAudio->SetVolumeMultiplier(UFireAudioHelper::GetEffectiveVolume());
 		SizzleAudio->Play();
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(3, 0.2f, FColor::Green,
-			FString::Printf(TEXT("💦 [%s] Söndürülüyor (%s x%.1f): Kalan %%%.0f"),
-				*UFireClassificationDataAsset::GetFireClassShortName(FireClass),
-				*UFireClassificationDataAsset::GetAgentShortName(AgentType),
-				Effectiveness,
-				CurrentIntensity));
 	}
 
 	UpdateVisualsAndSound();
@@ -1372,12 +1355,6 @@ void AFireActor::EnterSmolderingState()
 		FireAudio->Stop();
 	}
 	TriggerSteamBurst(0.95f);
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(4, 4.0f, FColor(255, 165, 40),
-			TEXT("🟠 [KÖZ / SOĞUTMA GEREKLİ] Alev bastırıldı ama kor hâlâ sıcak! Yeniden tutuşmaması için 1-2 sn soğutma suyu/köpük sıkın!"));
-	}
 }
 
 void AFireActor::ReigniteFromEmbers()
@@ -1419,7 +1396,6 @@ void AFireActor::ReigniteFromEmbers()
 		for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
 		{
 			It->ReignitionEventsCount++;
-			It->ShowHUDWarning(TEXT("🔥 YENİDEN TUTUŞMA! Soğutulmayan kor tekrar alev aldı — alev söndükten sonra soğutma (overhaul) yapın!"), 4.5f, FLinearColor(1.0f, 0.35f, 0.08f, 1.0f));
 			break;
 		}
 	}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StructuralDebrisActor.h"
+#include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireAudioHelper.h"
 #include "Components/BoxComponent.h"
@@ -192,7 +193,7 @@ void AStructuralDebrisActor::OnImpactFloor()
 
 	if (GEngine)
 	{
-		GEngine->AddOnScreenDebugMessage(66, 4.5f, FColor::Orange,
+		UFireHintSubsystem::Show(this, 66, 4.5f, FColor::Orange,
 			TEXT("💥 [TAVAN KİRİŞİ ÇÖKTÜ!] Yolu açmak için [2] İtfaiye Baltası ile parçalayın!"));
 	}
 }
@@ -207,11 +208,6 @@ bool AStructuralDebrisActor::ApplyAxeHit(const FVector& HitLocation)
 
 	if (CurrentHits >= HitsToClear)
 	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(63, 3.5f, FColor::Emerald,
-				TEXT("🪓 [ENKAZ TEMİZLENDİ!] Çöken tavan kirişi parçalandı, geçiş açıldı!"));
-		}
 		Destroy();
 		return true;
 	}
@@ -223,7 +219,7 @@ bool AStructuralDebrisActor::ApplyAxeHit(const FVector& HitLocation)
 	}
 	if (GEngine)
 	{
-		GEngine->AddOnScreenDebugMessage(63, 2.5f, FColor::Yellow,
+		UFireHintSubsystem::Show(this, 63, 2.5f, FColor::Yellow,
 			FString::Printf(TEXT("🪓 [ENKAZ PARÇALANIYOR] %d / %d darbe — tekrar vurun!"), CurrentHits, HitsToClear));
 	}
 	return false;

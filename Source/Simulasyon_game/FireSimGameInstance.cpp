@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireSimGameInstance.h"
+#include "FireSimSaveGame.h"
 #include "Scenarios/ScenarioDataAsset.h"
 #include "FireAudioHelper.h"
 #include "Kismet/GameplayStatics.h"
@@ -8,10 +9,24 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/Engine.h"
 
+namespace
+{
+	const FString FireSimSaveSlot(TEXT("ItfaiyeKayit"));
+	constexpr int32 FireSimSaveUserIndex = 0;
+}
+
 void UFireSimGameInstance::Init()
 {
 	Super::Init();
 	RefreshScenarioCatalog();
+	LoadProgress();
+}
+
+void UFireSimGameInstance::Shutdown()
+{
+	MasterVolume = UFireAudioHelper::GetMasterVolume();
+	SaveProgress();
+	Super::Shutdown();
 }
 
 void UFireSimGameInstance::RefreshScenarioCatalog()
@@ -47,7 +62,7 @@ void UFireSimGameInstance::RefreshScenarioCatalog()
 			TEXT("Orman Yangını — Dağ Yamacı"),
 			TEXT("Kızılçam Vadisi — Ormanlık Yamaç & Kamp Alanı"),
 			TEXT("Kuvvetli rüzgarla hızla yayılan orman yangını yürüyüş patikasını ve kamp alanını sardı. Yangın hattı kurun, dereden su ikmali yapın ve mahsur kampçıları kurtarın!"),
-			TEXT("İpucu: Rüzgar yönüne karşı durup alevlerin önünü kesin. Su azaldığında dere kenarındaki su ikmal noktasında [E] veya [R] ile deponuzu doldurun."),
+			TEXT("İpucu: Rüzgar yönüne karşı durup alevlerin önünü kesin. Su azalınca dereye yaklaşın, deponuz kendiliğinden dolar."),
 			TEXT("📻 [ORMAN MERKEZ] Kızılçam Vadisi'nde 3. derece orman yangını! Rüzgar doğuya esiyor, kampçılar mahsur!"),
 			TEXT("/Game/FireSimulation/Levels/Lvl_ForestWildfire"),
 			FLinearColor(1.0f, 0.42f, 0.08f, 1.0f),
@@ -70,7 +85,7 @@ void UFireSimGameInstance::RefreshScenarioCatalog()
 			TEXT("Ağaçtaki Kediyi Kurtarma"),
 			TEXT("Ihlamur Sokak — Mahalle Bahçesi"),
 			TEXT("Mahalledeki dev çınar ağacının üst dallarında mahsur kalan korkmuş bir kedi var. İtfaiye aracının teleskopik merdivenini kurup uzatın, tırmanın ve kediyi sahibine güvenle teslim edin."),
-			TEXT("İpucu: Aracı ağaca yaklaştırın, [E] ile merdiveni çıkarın, [Q/E] veya [Yukarı/Aşağı] ile açı/uzunluğu ayarlayıp tırmanın. Kediyi sakinleştirip [E] ile kucağınıza alın!"),
+			TEXT("İpucu: Aracı ağaca yaklaştırın, [K] ile merdiveni alın ve ağaca yerleştirin. [F] ile tırmanın, [E] ile kediyi kucağınıza alın."),
 			TEXT("📻 [MERKEZ] Ihlamur Sokak'ta yüksek ağaçta mahsur kedi ihbarı! Yangın yok, hassas merdiven kurtarması gerekli."),
 			TEXT("/Game/FireSimulation/Levels/Lvl_CatRescue"),
 			FLinearColor(0.22f, 0.82f, 0.58f, 1.0f),
@@ -101,7 +116,7 @@ void UFireSimGameInstance::RefreshScenarioCatalog()
 			{
 				TEXT("Ana elektrik şalterini ve doğalgaz vanasını kapat"),
 				TEXT("Daire içindeki tüm yangın odaklarını söndür"),
-				TEXT("Mahsur 2 sivili ve ilk yardım çantasını ambulansa ulaştır")
+				TEXT("Mahsur 2 sivili ambulansa ulaştır")
 			},
 			true, true, false, false, 1.0f, 0.15f,
 			FVector(-1800.0f, -900.0f, 750.0f),
@@ -116,7 +131,7 @@ void UFireSimGameInstance::RefreshScenarioCatalog()
 			TEXT("Trafik Kazası & Araç Yangını"),
 			TEXT("Kuzey Çevre Yolu — Gece Otoyol Kavşağı"),
 			TEXT("Zincirleme trafik kazasında motor bölümü alev alan bir otomobilde sürücü sıkıştı! Yangını bastırın, hidrolik kesici ile araç kapısını açın ve sürücüyü ambulansa taşıyın."),
-			TEXT("İpucu: Önce yanan motoru söndürün, [2] veya [E] ile hidrolik kesiciyi kullanarak sıkışan araç kapısını kesin ve yaralı sürücüyü çıkarın!"),
+			TEXT("İpucu: Önce yanan motoru söndürün. Kaza aracının yanında [E] basılı tutup adımları tamamlayın, sonra sürücüyü ambulansa taşıyın."),
 			TEXT("📻 [112 ACİL] Çevre yolunda alevli trafik kazası! Araç içinde sıkışmış sürücü var, hidrolik kesici gerekli!"),
 			TEXT("/Game/FireSimulation/Levels/Lvl_TrafficAccident"),
 			FLinearColor(0.20f, 0.68f, 1.0f, 1.0f),
@@ -285,6 +300,9 @@ void UFireSimGameInstance::RecordMissionResult(FName ScenarioId, int32 FinalScor
 	{
 		BestTimeByScenario.Add(ScenarioId, ElapsedSeconds);
 	}
+
+	MasterVolume = UFireAudioHelper::GetMasterVolume();
+	SaveProgress();
 }
 
 int32 UFireSimGameInstance::GetBestScore(FName ScenarioId) const
@@ -315,6 +333,50 @@ void UFireSimGameInstance::ApplyUserSettings()
 		Settings->SetOverallScalabilityLevel(Q);
 		Settings->ApplySettings(false);
 	}
+
+	SaveProgress();
+}
+
+bool UFireSimGameInstance::SaveProgress()
+{
+	UFireSimSaveGame* SaveObj = Cast<UFireSimSaveGame>(UGameplayStatics::CreateSaveGameObject(UFireSimSaveGame::StaticClass()));
+	if (!SaveObj)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FireSimGameInstance: SaveGame nesnesi olusturulamadi."));
+		return false;
+	}
+
+	SaveObj->BestScoreByScenario = BestScoreByScenario;
+	SaveObj->BestTimeByScenario = BestTimeByScenario;
+	SaveObj->MasterVolume = MasterVolume;
+	SaveObj->GraphicsQualityLevel = GraphicsQualityLevel;
+	SaveObj->MouseSensitivity = MouseSensitivity;
+
+	const bool bSaved = UGameplayStatics::SaveGameToSlot(SaveObj, FireSimSaveSlot, FireSimSaveUserIndex);
+	if (!bSaved)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FireSimGameInstance: Kayit slota yazilamadi (%s)."), *FireSimSaveSlot);
+	}
+	return bSaved;
+}
+
+void UFireSimGameInstance::LoadProgress()
+{
+	if (UGameplayStatics::DoesSaveGameExist(FireSimSaveSlot, FireSimSaveUserIndex))
+	{
+		if (UFireSimSaveGame* Loaded = Cast<UFireSimSaveGame>(UGameplayStatics::LoadGameFromSlot(FireSimSaveSlot, FireSimSaveUserIndex)))
+		{
+			BestScoreByScenario = Loaded->BestScoreByScenario;
+			BestTimeByScenario = Loaded->BestTimeByScenario;
+			MasterVolume = FMath::Clamp(Loaded->MasterVolume, 0.0f, 1.0f);
+			GraphicsQualityLevel = FMath::Clamp(Loaded->GraphicsQualityLevel, 0, 3);
+			MouseSensitivity = FMath::Clamp(Loaded->MouseSensitivity, 0.25f, 3.0f);
+			UFireAudioHelper::SetMasterVolume(MasterVolume, GetWorld());
+			return;
+		}
+	}
+
+	MasterVolume = UFireAudioHelper::GetMasterVolume();
 }
 
 UScenarioDataAsset* UFireSimGameInstance::FindScenarioByMapName(const FString& MapName) const

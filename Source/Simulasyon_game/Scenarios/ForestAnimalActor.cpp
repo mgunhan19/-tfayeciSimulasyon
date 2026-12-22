@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ForestAnimalActor.h"
+#include "FireHintSubsystem.h"
 #include "WildfireWindController.h"
 #include "FireActor.h"
 #include "FireMissionManager.h"
@@ -905,7 +906,13 @@ void AForestAnimalActor::UpdateMovementAndObstacles(float DeltaTime)
 		GParams.AddIgnoredActor(this);
 		if (World->LineTraceSingleByChannel(GroundHit, NewLoc + FVector(0.0f, 0.0f, 220.0f), NewLoc - FVector(0.0f, 0.0f, 350.0f), ECC_WorldStatic, GParams))
 		{
-			BaseGroundZ = FMath::FInterpTo(BaseGroundZ, GroundHit.ImpactPoint.Z, DeltaTime, 12.0f);
+			// Ağaç dalı ve gövdesi zemin değildir: etiketli zeminde 60 cm, diğer yüzeylerde 15 cm'den fazla yukarı çıkma
+			const AActor* GroundActor = GroundHit.GetActor();
+			const float MaxStepUp = (GroundActor && GroundActor->ActorHasTag(FName(TEXT("YanginZemini")))) ? 60.0f : 15.0f;
+			if (GroundHit.ImpactPoint.Z - BaseGroundZ <= MaxStepUp)
+			{
+				BaseGroundZ = FMath::FInterpTo(BaseGroundZ, GroundHit.ImpactPoint.Z, DeltaTime, 12.0f);
+			}
 		}
 	}
 
@@ -975,11 +982,6 @@ void AForestAnimalActor::UpdateHealthAndBurning(float DeltaTime)
 				{
 					if (WindIt->IgniteWildfireSpot(GetActorLocation(), 55.0f))
 					{
-						if (GEngine)
-						{
-							GEngine->AddOnScreenDebugMessage(82, 4.5f, FColor::Red,
-								TEXT("🔥 [YANAN HAYVAN YANGINI YAYIYOR!] Koşarken yeni çalıları tutuşturdu! Hortumla [Sol Tık] söndürün!"));
-						}
 					}
 				}
 				break;
@@ -1211,12 +1213,6 @@ void AForestAnimalActor::ReceiveHerdingSignal(const FVector& SignalOrigin, const
 	GuidedTimer = 9.0f;
 	AIState = EForestAnimalAIState::GuidedToSafety;
 	MoveDirection = (GuidedTarget - GetActorLocation()).GetSafeNormal2D();
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(83, 3.0f, FColor::Emerald,
-			FString::Printf(TEXT("📣 [%s YÖNLENDİRİLDİ!] Hayvan güvenli tahliye bölgesine doğru koşuyor!"), *GetSpeciesDisplayName()));
-	}
 }
 
 void AForestAnimalActor::IgniteAnimal()
@@ -1271,7 +1267,6 @@ bool AForestAnimalActor::ExtinguishAnimalFire(float Power, float DeltaTime)
 			for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
 			{
 				It->TotalScore += 100;
-				It->ShowHUDWarning(FString::Printf(TEXT("Yanan %s hortumla söndürüldü! (+100 Puan) Şimdi güvenli bölgeye yönlendirin!"), *GetSpeciesDisplayName()), 3.5f, FLinearColor(0.25f, 0.95f, 0.55f, 1.0f));
 				break;
 			}
 		}
@@ -1296,8 +1291,6 @@ void AForestAnimalActor::HandleRescued()
 		{
 			It->RescuedForestAnimals++;
 			It->TotalScore += 150;
-			It->ShowHUDWarning(FString::Printf(TEXT("%s güvenli bölgeye ulaştı! (+150 Puan | %d/%d)"),
-				*GetSpeciesDisplayName(), It->RescuedForestAnimals, It->TotalForestAnimals), 3.5f, FLinearColor(0.25f, 1.0f, 0.55f, 1.0f));
 			break;
 		}
 	}
@@ -1319,7 +1312,6 @@ void AForestAnimalActor::HandleDeath()
 		{
 			It->LostForestAnimals++;
 			It->TotalScore = FMath::Max(0, It->TotalScore - 100);
-			It->ShowHUDWarning(FString::Printf(TEXT("Üzgünüz! Bir %s ısı/duman nedeniyle kaybedildi (-100 Puan)."), *GetSpeciesDisplayName()), 4.0f, FLinearColor(1.0f, 0.25f, 0.20f, 1.0f));
 			break;
 		}
 	}

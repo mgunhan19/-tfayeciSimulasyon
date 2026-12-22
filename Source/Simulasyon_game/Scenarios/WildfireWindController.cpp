@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WildfireWindController.h"
+#include "FireHintSubsystem.h"
 #include "ForestAnimalActor.h"
 #include "FireActor.h"
 #include "FireMissionManager.h"
@@ -116,6 +117,50 @@ FIntPoint AWildfireWindController::WorldToGridCoord(const FVector& WorldPos) con
 	return FIntPoint(FMath::RoundToInt(Rel.X / CellSize), FMath::RoundToInt(Rel.Y / CellSize));
 }
 
+bool AWildfireWindController::FindReachableGround(const FVector& WorldLocation, FVector& OutGround) const
+{
+	const float BaseZ = GetActorLocation().Z;
+	OutGround = FVector(WorldLocation.X, WorldLocation.Y, BaseZ);
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return true;
+	}
+
+	const FVector TraceStart(WorldLocation.X, WorldLocation.Y, BaseZ + 1800.0f);
+	const FVector TraceEnd(WorldLocation.X, WorldLocation.Y, BaseZ - 1200.0f);
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+
+	// Yukarıdan aşağı in; zemin etiketi taşımayan her şeyi (ağaç, çadır, araç) atla
+	for (int32 Attempt = 0; Attempt < 24; ++Attempt)
+	{
+		FHitResult Hit;
+		if (!World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_WorldStatic, Params))
+		{
+			break;
+		}
+
+		AActor* HitActor = Hit.GetActor();
+		if (!HitActor)
+		{
+			break;
+		}
+
+		if (HitActor->ActorHasTag(GroundActorTag))
+		{
+			OutGround.Z = Hit.ImpactPoint.Z;
+			return (OutGround.Z - BaseZ) <= MaxFireHeightCm;
+		}
+
+		Params.AddIgnoredActor(HitActor);
+	}
+
+	// Etiketli zemin yoksa bu aktörün kendi yüksekliği zemin kabul edilir
+	return true;
+}
+
 void AWildfireWindController::InitializeFireGrid()
 {
 	FireGrid.Empty();
@@ -131,19 +176,9 @@ void AWildfireWindController::InitializeFireGrid()
 			Cell.WorldCenter = Origin + FVector(GX * CellSize, GY * CellSize, 0.0f);
 
 			// Gerçek arazi yüksekliğini (Z) örnekle — yokuş yukarı yangın fiziği (topografya) için!
-			if (UWorld* W = GetWorld())
-			{
-				FHitResult TerrainHit;
-				FCollisionQueryParams TParams;
-				TParams.AddIgnoredActor(this);
-				if (W->LineTraceSingleByChannel(TerrainHit,
-					FVector(Cell.WorldCenter.X, Cell.WorldCenter.Y, Origin.Z + 1800.0f),
-					FVector(Cell.WorldCenter.X, Cell.WorldCenter.Y, Origin.Z - 1200.0f),
-					ECC_WorldStatic, TParams))
-				{
-					Cell.WorldCenter.Z = TerrainHit.ImpactPoint.Z;
-				}
-			}
+			FVector GroundPoint = Cell.WorldCenter;
+			Cell.bBurnable = FindReachableGround(Cell.WorldCenter, GroundPoint);
+			Cell.WorldCenter.Z = GroundPoint.Z;
 
 			// Dere yakını doğal olarak ıslak/çıplak zemin; diğer alanlar kuru çalı veya orman örtüsü
 			const float DistToWater = FVector::Dist2D(Cell.WorldCenter, WaterSourceLocation);
@@ -193,6 +228,16 @@ void AWildfireWindController::Tick(float DeltaTime)
 		return;
 	}
 
+	// Oyuncu olay yerine yaklaşınca asıl yayılmayı aç (bir kez açılır, bir daha kapanmaz)
+	if (!bFullSpreadUnlocked)
+	{
+		const bool bHasPlayer = (UGameplayStatics::GetPlayerPawn(GetWorld(), 0) != nullptr);
+		if (!Mgr || Mgr->bArrivedAtScene || (bHasPlayer && Mgr->GetDistanceToIncidentMeters() <= SpreadUnlockDistanceMeters))
+		{
+			bFullSpreadUnlocked = true;
+		}
+	}
+
 	// 1. Dinamik rüzgâr yönü ve esintileri (gust)
 	UpdateDynamicWind(DeltaTime);
 
@@ -200,7 +245,11 @@ void AWildfireWindController::Tick(float DeltaTime)
 	GridSimTimer += DeltaTime;
 	if (GridSimTimer >= 0.5f)
 	{
-		UpdateFireGridSimulation(GridSimTimer);
+		// Varış öncesi sınır dolduysa hücreleri ısıtma; yoksa varışta hepsi aynı anda tutuşur
+		if (bFullSpreadUnlocked || SpawnedWildfireCount < GetCurrentWildfireLimit())
+		{
+			UpdateFireGridSimulation(GridSimTimer);
+		}
 		GridSimTimer = 0.0f;
 	}
 
@@ -303,7 +352,7 @@ void AWildfireWindController::UpdateFireGridSimulation(float DeltaTime)
 			{
 				if (DX == 0 && DY == 0) continue;
 				FWildfireGridCell* Neighbor = FireGrid.Find(FIntPoint(FireCoord.X + DX, FireCoord.Y + DY));
-				if (!Neighbor || Neighbor->bHasFire) continue;
+				if (!Neighbor || Neighbor->bHasFire || !Neighbor->bBurnable) continue;
 
 				const FVector DirToNeighbor = FVector(static_cast<float>(DX), static_cast<float>(DY), 0.0f).GetSafeNormal();
 				const float WindAlignment = FVector::DotProduct(WindDir2D, DirToNeighbor); // -1..+1
@@ -339,10 +388,10 @@ void AWildfireWindController::UpdateFireGridSimulation(float DeltaTime)
 				}
 
 				// Isı %100'e ulaşırsa yeni yangın odağı tutuşur!
-				if (Neighbor->HeatAccum >= 100.0f && SpawnedWildfireCount < MaxExtraWildfires)
+				if (Neighbor->HeatAccum >= 100.0f && SpawnedWildfireCount < GetCurrentWildfireLimit())
 				{
-					Neighbor->bHasFire = true;
-					IgniteWildfireSpot(Neighbor->WorldCenter, 54.0f);
+					// Süre sınırı yüzünden tutuşmadıysa hücre sıcak kalır ve sırası gelince yanar
+					Neighbor->bHasFire = (IgniteWildfireSpot(Neighbor->WorldCenter, 54.0f) != nullptr);
 				}
 			}
 		}
@@ -437,16 +486,11 @@ void AWildfireWindController::UpdateEmbers(float DeltaTime)
 			}
 
 			const float Moisture = GetGroundMoistureAtLocation(Ember.Location);
-			if (Moisture < 0.35f && SpawnedWildfireCount < MaxExtraWildfires && FMath::FRand() < EmberIgnitionChance)
+			if (Moisture < 0.35f && SpawnedWildfireCount < GetCurrentWildfireLimit() && FMath::FRand() < EmberIgnitionChance)
 			{
 				const FVector GroundSpot(Ember.Location.X, Ember.Location.Y, GetActorLocation().Z);
 				if (IgniteWildfireSpot(GroundSpot, 52.0f))
 				{
-					if (GEngine)
-					{
-						GEngine->AddOnScreenDebugMessage(79, 4.5f, FColor::Orange,
-							TEXT("🔥 [KOR ATLAMASI!] Rüzgârın taşıdığı kıvılcım ileride yeni bir yangın odağı başlattı!"));
-					}
 				}
 			}
 			ActiveEmbers.RemoveAtSwap(i);
@@ -545,15 +589,29 @@ float AWildfireWindController::GetGroundMoistureAtLocation(const FVector& WorldL
 AFireActor* AWildfireWindController::IgniteWildfireSpot(const FVector& WorldLocation, float InitialIntensity)
 {
 	UWorld* World = GetWorld();
-	if (!World || SpawnedWildfireCount >= MaxExtraWildfires)
+	if (!World || SpawnedWildfireCount >= GetCurrentWildfireLimit())
 	{
 		return nullptr;
 	}
 
+	// Yangınlar bir anda çoğalmasın: iki yeni odak arasında en az süre bırak
+	if (World->GetTimeSeconds() - LastWildfireSpawnTime < MinSecondsBetweenNewFires)
+	{
+		return nullptr;
+	}
+
+	// Yangını gerçek zemine oturt; hortumun yetişemeyeceği yükseklikte yangın başlatma
+	FVector SpawnLocation;
+	if (!FindReachableGround(WorldLocation, SpawnLocation))
+	{
+		return nullptr;
+	}
+	SpawnLocation.Z += 20.0f;
+
 	// Çok yakında zaten aktif yangın varsa tekrar oluşturma
 	for (TActorIterator<AFireActor> It(World); It; ++It)
 	{
-		if (*It && !It->IsExtinguished() && FVector::Dist2D(It->GetActorLocation(), WorldLocation) < 165.0f)
+		if (*It && !It->IsExtinguished() && FVector::Dist2D(It->GetActorLocation(), SpawnLocation) < 165.0f)
 		{
 			return nullptr;
 		}
@@ -561,12 +619,13 @@ AFireActor* AWildfireWindController::IgniteWildfireSpot(const FVector& WorldLoca
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (AFireActor* NewFire = World->SpawnActor<AFireActor>(AFireActor::StaticClass(), WorldLocation, FRotator::ZeroRotator, Params))
+	if (AFireActor* NewFire = World->SpawnActor<AFireActor>(AFireActor::StaticClass(), SpawnLocation, FRotator::ZeroRotator, Params))
 	{
 		NewFire->FireClass = EFireClass::ClassA_Solid;
 		NewFire->CurrentIntensity = InitialIntensity;
 		NewFire->SetFireStage(EFireStage::Growth);
 		SpawnedWildfireCount++;
+		LastWildfireSpawnTime = World->GetTimeSeconds();
 
 		for (TActorIterator<AFireMissionManager> It(World); It; ++It)
 		{
@@ -589,9 +648,14 @@ FString AWildfireWindController::GetWindCompassLabel() const
 	return FString(Labels[Idx]);
 }
 
+int32 AWildfireWindController::GetCurrentWildfireLimit() const
+{
+	return bFullSpreadUnlocked ? MaxExtraWildfires : FMath::Min(MaxWildfiresBeforeArrival, MaxExtraWildfires);
+}
+
 void AWildfireWindController::TryWindDrivenSpread()
 {
-	if (SpawnedWildfireCount >= MaxExtraWildfires || !GetWorld())
+	if (SpawnedWildfireCount >= GetCurrentWildfireLimit() || !GetWorld())
 	{
 		return;
 	}
@@ -615,10 +679,6 @@ void AWildfireWindController::TryWindDrivenSpread()
 	// Hedef nokta oyuncu tarafından ıslatılıp yangın hattı açıldıysa yayılmayı engelle!
 	if (GetGroundMoistureAtLocation(NewLoc) >= 0.50f)
 	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(80, 3.5f, FColor::Cyan, TEXT("🛡️ [YANGIN HATTI ETKİLİ!] Islattığınız hat rüzgârlı yayılmayı durdurdu!"));
-		}
 		return;
 	}
 
@@ -683,11 +743,6 @@ void AWildfireWindController::TriggerHelicopterWaterDrop()
 		HeliRoot->SetWorldLocation(HeliStartLoc);
 		HeliRoot->SetWorldRotation(FlightDir.Rotation());
 		HeliRoot->SetVisibility(true, true);
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(77, 4.0f, FColor::Cyan, TEXT("🚁 [HAVA DESTEĞİ YAKLAŞIYOR!] Yangın söndürme helikopteri sıcak bölgeye dalış yapıyor!"));
 	}
 }
 
@@ -772,11 +827,6 @@ void AWildfireWindController::ExecuteHelicopterWaterRelease()
 			It->ApplyExtinguishAgent(EExtinguisherAgentType::Water, 68.0f, 1.0f);
 		}
 	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(77, 5.0f, FColor::Cyan, TEXT("🚁 [BAMBI BUCKET SU DÖKÜMÜ!] Helikopter 2500L suyla alev hattını bastırdı!"));
-	}
 }
 
 void AWildfireWindController::CheckWaterSourceRefill(float DeltaTime)
@@ -791,10 +841,6 @@ void AWildfireWindController::CheckWaterSourceRefill(float DeltaTime)
 		if (Dist <= WaterRefillRadius && FF->EquippedExtinguisher->CurrentCapacity < FF->EquippedExtinguisher->MaxCapacity)
 		{
 			FF->EquippedExtinguisher->Refill(95.0f * DeltaTime);
-			if (GEngine)
-			{
-				GEngine->AddOnScreenDebugMessage(78, 0.2f, FColor::Cyan, TEXT("💧 [DERE / HİDRANT SU KAYNAĞI] Su deposu hızla dolduruluyor..."));
-			}
 		}
 	}
 

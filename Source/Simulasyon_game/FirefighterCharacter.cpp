@@ -17,6 +17,10 @@
 #include "FireStationPole.h"
 #include "EvacuationZone.h"
 #include "Scenarios/ForestAnimalActor.h"
+#include "Scenarios/TrappedVehicleActor.h"
+#include "Scenarios/RescueCatActor.h"
+#include "Scenarios/TelescopicLadderActor.h"
+#include "FireHintSubsystem.h"
 #include "FireSimulationHUD.h"
 #include "DrawDebugHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -762,7 +766,23 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 			{
 				if (PC->WasInputKeyJustPressed(EKeys::F))
 				{
-					ToggleFlashlight();
+					bool bUsingLadder = false;
+					if (GetWorld())
+					{
+						for (TActorIterator<ATelescopicLadderActor> LadderIt(GetWorld()); LadderIt; ++LadderIt)
+						{
+							if (LadderIt->LadderState == ELadderState::Climbing ||
+								(LadderIt->LadderState == ELadderState::PlacedReady && FVector::Dist2D(GetActorLocation(), LadderIt->GetActorLocation()) < 340.0f))
+							{
+								bUsingLadder = true;
+								break;
+							}
+						}
+					}
+					if (!bUsingLadder)
+					{
+						ToggleFlashlight();
+					}
 				}
 				else if (PC->WasInputKeyJustPressed(EKeys::Q))
 				{
@@ -887,11 +907,6 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 				{
 					EquippedExtinguisher->ExtinguisherMesh->SetVisibility(false);
 				}
-				if (GEngine)
-				{
-					GEngine->AddOnScreenDebugMessage(6, 3.5f, FColor::Yellow,
-						TEXT("🧯 [HORTUM YERE BIRAKILDI] Tekrar almak için pirinç lansın yanına gelip [R] tuşuna basın!"));
-				}
 			}
 			else if (bHoseDroppedOnGround && ConnectedFireTruck && FVector::Dist2D(GetActorLocation(), DroppedHoseLocation) < 340.0f)
 			{
@@ -907,11 +922,6 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 					{
 						EquippedExtinguisher->ExtinguisherMesh->SetVisibility(false);
 					}
-				}
-				if (GEngine)
-				{
-					GEngine->AddOnScreenDebugMessage(6, 3.0f, FColor::Emerald,
-						TEXT("💧 [HORTUM YERDEN ALINDI] Yüksek basınçlı su hattı tekrar elinizde! Sol Tık ile söndürün!"));
 				}
 			}
 			else
@@ -947,7 +957,7 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 				}
 				if (!bConnectedToTruck && GEngine)
 				{
-					GEngine->AddOnScreenDebugMessage(6, 3.0f, FColor::Yellow,
+					UFireHintSubsystem::Show(this, 6, 3.0f, FColor::Yellow,
 						bHoseDroppedOnGround
 							? TEXT("🚒 Yere bıraktığınız hortum ucuna (veya İtfaiye Aracına) yaklaşıp [R] tuşuna basın!")
 							: TEXT("🚒 Hortumu çekmek için İtfaiye Aracına yaklaşın ve [R] tuşuna basın!"));
@@ -955,23 +965,23 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 			}
 		}
 
-		// 8. Ses Kontrolü: V veya [-] ile Sesi Azalt, B veya [+] ile Sesi Artır, M ile Sustur
-		if (PC->WasInputKeyJustPressed(EKeys::V) || PC->WasInputKeyJustPressed(EKeys::Hyphen) || PC->WasInputKeyJustPressed(EKeys::Subtract))
+		// 8. Ses Kontrolü: [-] / PageDown ile Sesi Azalt, [+] / PageUp ile Sesi Artır, M ile Sustur
+		if (PC->WasInputKeyJustPressed(EKeys::Hyphen) || PC->WasInputKeyJustPressed(EKeys::Subtract) || PC->WasInputKeyJustPressed(EKeys::PageDown))
 		{
 			UFireAudioHelper::AdjustMasterVolume(-0.1f, GetWorld());
 			if (GEngine)
 			{
 				const float Vol = UFireAudioHelper::GetMasterVolume() * 100.0f;
-				GEngine->AddOnScreenDebugMessage(15, 1.8f, FColor::Cyan, FString::Printf(TEXT("🔉 [SES AZALTILDI] Seviye: %%%.0f"), Vol));
+				UFireHintSubsystem::Show(this, 15, 1.8f, FColor::Cyan, FString::Printf(TEXT("🔉 [SES AZALTILDI] Seviye: %%%.0f"), Vol));
 			}
 		}
-		if (PC->WasInputKeyJustPressed(EKeys::B) || PC->WasInputKeyJustPressed(EKeys::Equals) || PC->WasInputKeyJustPressed(EKeys::Add))
+		if (PC->WasInputKeyJustPressed(EKeys::Equals) || PC->WasInputKeyJustPressed(EKeys::Add) || PC->WasInputKeyJustPressed(EKeys::PageUp))
 		{
 			UFireAudioHelper::AdjustMasterVolume(+0.1f, GetWorld());
 			if (GEngine)
 			{
 				const float Vol = UFireAudioHelper::GetMasterVolume() * 100.0f;
-				GEngine->AddOnScreenDebugMessage(15, 1.8f, FColor::Cyan, FString::Printf(TEXT("🔊 [SES ARTIRILDI] Seviye: %%%.0f"), Vol));
+				UFireHintSubsystem::Show(this, 15, 1.8f, FColor::Cyan, FString::Printf(TEXT("🔊 [SES ARTIRILDI] Seviye: %%%.0f"), Vol));
 			}
 		}
 		if (PC->WasInputKeyJustPressed(EKeys::M))
@@ -980,7 +990,7 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 			if (GEngine)
 			{
 				const bool bMuted = UFireAudioHelper::IsMuted();
-				GEngine->AddOnScreenDebugMessage(15, 2.0f, bMuted ? FColor::Red : FColor::Green,
+				UFireHintSubsystem::Show(this, 15, 2.0f, bMuted ? FColor::Red : FColor::Green,
 					bMuted ? TEXT("🔇 [SES SUSTURULDU - MUTED]") : TEXT("🔊 [SES AÇILDI - UNMUTED]"));
 			}
 		}
@@ -1043,7 +1053,7 @@ void AFirefighterCharacter::StartExtinguishAction()
 	{
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(6, 2.5f, FColor::Yellow,
+			UFireHintSubsystem::Show(this, 6, 2.5f, FColor::Yellow,
 				TEXT("🚒 [HORTUM GEREKLİ] İtfaiye aracının yanına gidip [R] tuşuyla yüksek basınçlı yangın hortumunu çekin!"));
 		}
 		return;
@@ -1052,7 +1062,7 @@ void AFirefighterCharacter::StartExtinguishAction()
 	{
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(6, 2.0f, FColor::Orange,
+			UFireHintSubsystem::Show(this, 6, 2.0f, FColor::Orange,
 				TEXT("🔒 [VANA KAPALI] Su püskürtmek için [R] tuşuyla hortum vanasını açın!"));
 		}
 		return;
@@ -1084,11 +1094,6 @@ void AFirefighterCharacter::ToggleFlashlight()
 	if (Flashlight)
 	{
 		Flashlight->ToggleVisibility();
-		if (GEngine)
-		{
-			const FString Msg = Flashlight->IsVisible() ? TEXT("🔦 [FENER: AÇIK]") : TEXT("🔦 [FENER: KAPALI]");
-			GEngine->AddOnScreenDebugMessage(5, 2.0f, FColor::Yellow, Msg);
-		}
 	}
 }
 
@@ -1099,10 +1104,6 @@ void AFirefighterCharacter::InteractWithNearbyExtinguisher()
 	{
 		AssistedVictim->StopAssisting();
 		AssistedVictim = nullptr;
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(7, 3.0f, FColor::Yellow, TEXT("🚑 Kazazede yere bırakıldı. Tekrar [E] basarak destek olabilirsiniz."));
-		}
 		return;
 	}
 
@@ -1147,31 +1148,20 @@ void AFirefighterCharacter::InteractWithNearbyExtinguisher()
 		}
 	}
 
-	// 2.A: İtfaiye Aracı Etkileşimi: Kullanıcının 'Gercekci_itfaye' modeline veya AFireTruckVehicle'a binme (E Tuşu)
-	// Araçtan indikten sonra hemen geri binmeyi önleyen cooldown kontrolü
-	if (VehicleInteractCooldown <= 0.0f)
+	for (TActorIterator<ATrappedVehicleActor> TrappedIt(GetWorld()); TrappedIt; ++TrappedIt)
 	{
-		for (TActorIterator<AFireTruckVehicle> TruckIt(GetWorld()); TruckIt; ++TruckIt)
+		if (!TrappedIt->bDoorCutOpen && FVector::Dist2D(GetActorLocation(), TrappedIt->GetActorLocation()) < 340.0f)
 		{
-			AFireTruckVehicle* Truck = *TruckIt;
-			if (!Truck || Truck->bIsDriven)
-			{
-				continue;
-			}
+			return;
+		}
+	}
 
-			float DistToTruck = FVector::Dist(GetActorLocation(), Truck->GetActorLocation());
-			if (Truck->AttachedUserTruck)
-			{
-				const float DistToUserTruck = FVector::Dist(GetActorLocation(), Truck->AttachedUserTruck->GetActorLocation());
-				DistToTruck = FMath::Min(DistToTruck, DistToUserTruck);
-			}
-
-			// HUD ipucu (600 cm) ile birebir uyumlu biniş menzili
-			if (DistToTruck < 600.0f)
-			{
-				Truck->EnterVehicle(this);
-				return;
-			}
+	for (TActorIterator<ARescueCatActor> CatIt(GetWorld()); CatIt; ++CatIt)
+	{
+		if ((CatIt->CatState == ECatRescueState::ScaredOnBranch || CatIt->CatState == ECatRescueState::CalmedReady) &&
+			FVector::Dist(GetActorLocation(), CatIt->GetActorLocation()) < 320.0f)
+		{
+			return;
 		}
 	}
 
@@ -1235,7 +1225,38 @@ void AFirefighterCharacter::InteractWithNearbyExtinguisher()
 				return;
 			}
 		}
+	}
 
+	// 2.A: İtfaiye Aracı Etkileşimi: Kullanıcının 'Gercekci_itfaye' modeline veya AFireTruckVehicle'a binme (E Tuşu)
+	// Araçtan indikten sonra hemen geri binmeyi önleyen cooldown kontrolü
+	if (VehicleInteractCooldown <= 0.0f)
+	{
+		for (TActorIterator<AFireTruckVehicle> TruckIt(GetWorld()); TruckIt; ++TruckIt)
+		{
+			AFireTruckVehicle* Truck = *TruckIt;
+			if (!Truck || Truck->bIsDriven)
+			{
+				continue;
+			}
+
+			float DistToTruck = FVector::Dist(GetActorLocation(), Truck->GetActorLocation());
+			if (Truck->AttachedUserTruck)
+			{
+				const float DistToUserTruck = FVector::Dist(GetActorLocation(), Truck->AttachedUserTruck->GetActorLocation());
+				DistToTruck = FMath::Min(DistToTruck, DistToUserTruck);
+			}
+
+			// HUD ipucu (600 cm) ile birebir uyumlu biniş menzili
+			if (DistToTruck < 600.0f)
+			{
+				Truck->EnterVehicle(this);
+				return;
+			}
+		}
+	}
+
+	if (bHit)
+	{
 		// 7. Yakındaki başka yangın söndürücüyü kuşan
 		for (const FOverlapResult& Overlap : Overlaps)
 		{
@@ -1243,7 +1264,7 @@ void AFirefighterCharacter::InteractWithNearbyExtinguisher()
 			if (FoundExtinguisher && FoundExtinguisher != EquippedExtinguisher)
 			{
 				EquipExtinguisher(FoundExtinguisher);
-				break;
+				return;
 			}
 		}
 	}
@@ -1523,12 +1544,6 @@ void AFirefighterCharacter::EquipFireHoseFromTruck(AFireTruckVehicle* Truck)
 		EquippedExtinguisher->ConnectToFireTruckPump(Truck);
 		EquippedExtinguisher->Refill(5000.0f);
 	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(8, 4.0f, FColor::Cyan,
-			TEXT("💧 [İTFAİYE HORTUMU BAĞLANDI]\nAraç su & köpük pompasına bağlandınız!\n[Q] veya [B] ile SU / KÖPÜK / KURU TOZ seçebilirsiniz!"));
-	}
 }
 
 void AFirefighterCharacter::CycleHoseNozzleAgent()
@@ -1538,20 +1553,11 @@ void AFirefighterCharacter::CycleHoseNozzleAgent()
 		return;
 	}
 
-	const EExtinguisherAgentType NewAgent = EquippedExtinguisher->CycleNozzleAgent();
-	const FString AgentName = UFireClassificationDataAsset::GetAgentShortName(NewAgent);
+	EquippedExtinguisher->CycleNozzleAgent();
 
 	if (USoundWave* ClickSnd = UFireAudioHelper::GetRadioStaticSound())
 	{
 		UGameplayStatics::PlaySound2D(this, ClickSnd, 0.35f * UFireAudioHelper::GetEffectiveVolume(), 1.35f);
-	}
-
-	if (GEngine)
-	{
-		const FColor MsgCol = (NewAgent == EExtinguisherAgentType::Foam) ? FColor(255, 250, 200)
-			: ((NewAgent == EExtinguisherAgentType::DryChemicalPowder) ? FColor::Yellow : FColor::Cyan);
-		GEngine->AddOnScreenDebugMessage(9, 2.5f, MsgCol,
-			FString::Printf(TEXT("🔧 [NOZUL MADDE SEÇİMİ] Aktif Söndürücü: %s"), *AgentName));
 	}
 }
 
@@ -1585,18 +1591,10 @@ void AFirefighterCharacter::TriggerAnimalHerdingSignal()
 		}
 	}
 
-	if (GEngine)
+	if (GuidedCount == 0)
 	{
-		if (GuidedCount > 0)
-		{
-			GEngine->AddOnScreenDebugMessage(84, 3.5f, FColor::Emerald,
-				FString::Printf(TEXT("📣 [HAYVAN YÖNLENDİRME SİNYALİ] %d hayvan güvenli tahliye bölgesine yönlendirildi!"), GuidedCount));
-		}
-		else
-		{
-			GEngine->AddOnScreenDebugMessage(84, 2.5f, FColor::Yellow,
-				TEXT("📣 [YÖNLENDİRME SİNYALİ] Yakında yönlendirilecek orman hayvanı bulunamadı."));
-		}
+		UFireHintSubsystem::Show(this, 84, 2.5f, FColor::Yellow,
+			TEXT("📣 [YÖNLENDİRME SİNYALİ] Yakında yönlendirilecek orman hayvanı bulunamadı."));
 	}
 }
 
@@ -1644,12 +1642,6 @@ void AFirefighterCharacter::WakeUpFromBed()
 			}
 			break;
 		}
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(55, 6.0f, FColor::Emerald,
-			TEXT("🚨 [YATAKTAN KALKTINIZ!] Koridordaki itfaiye borusuna gidin, [F] ile garaja inip araca binin!"));
 	}
 }
 
@@ -1874,17 +1866,17 @@ void AFirefighterCharacter::UpdateVitalsAndEnvironment(float DeltaTime)
 		if (OxygenPercent <= 25.0f)
 		{
 			bTriggerPASS = true;
-			PASSAlarmReason = TEXT("DUSUK OKSIJEN (<%25) — TEMIZ HAVAYA CIKIN!");
+			PASSAlarmReason = TEXT("Oksijen azaldı, temiz havaya çık");
 		}
 		else if (Health <= 25.0f)
 		{
 			bTriggerPASS = true;
-			PASSAlarmReason = TEXT("KRITIK SAGLIK — ACIL TAHLIYE!");
+			PASSAlarmReason = TEXT("Sağlığın kritik, hemen dışarı çık");
 		}
 		else if (MotionlessHazardSeconds >= 14.0f)
 		{
 			bTriggerPASS = true;
-			PASSAlarmReason = TEXT("HAREKETSIZLIK ALGILANDI — HAREKET EDIN!");
+			PASSAlarmReason = TEXT("Hareketsiz kaldın, hareket et");
 		}
 	}
 	bIsPASSAlarmActive = bTriggerPASS;
@@ -1931,16 +1923,8 @@ void AFirefighterCharacter::SelectTool(EFirefighterTool NewTool)
 		EquippedExtinguisher->SetActorHiddenInGame(false);
 		if (EquippedExtinguisher->ExtinguisherMesh)
 		{
-			EquippedExtinguisher->ExtinguisherMesh->SetVisibility(!bHasTruckHose && ActiveTool == EFirefighterTool::Extinguisher);
+			EquippedExtinguisher->ExtinguisherMesh->SetVisibility(false);
 		}
-	}
-
-	if (GEngine)
-	{
-		const FString ToolName = (ActiveTool == EFirefighterTool::FireAxe)
-			? TEXT("🪓 İTFAİYE BALTASI SEÇİLDİ [Sol Tık: Kapı / Engel Kır]")
-			: TEXT("🧯 YANGIN SÖNDÜRÜCÜ / HORTUM SEÇİLDİ [Sol Tık: Püskürt]");
-		GEngine->AddOnScreenDebugMessage(61, 3.0f, FColor::Cyan, ToolName);
 	}
 }
 
@@ -1988,14 +1972,6 @@ void AFirefighterCharacter::ToggleThermalCamera()
 	{
 		UpdateThermalTargetsAndSpotTemp();
 	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(62, 3.0f, bIsThermalVisionActive ? FColor::Cyan : FColor::Silver,
-			bIsThermalVisionActive
-				? TEXT("📡 [FLIR TERMAL KAMERA AÇIK] Ironbow ısı haritası, gizli korlar ve duman arkası kazazedeler aktif!")
-				: TEXT("📡 [FLIR TERMAL KAMERA KAPALI] Normal görüşe dönüldü."));
-	}
 }
 
 void AFirefighterCharacter::WipeVisorWithGlove()
@@ -2012,11 +1988,6 @@ void AFirefighterCharacter::WipeVisorWithGlove()
 	if (USoundWave* WipeSnd = UFireAudioHelper::GetPoleSlideSound())
 	{
 		UGameplayStatics::PlaySound2D(this, WipeSnd, 0.32f * UFireAudioHelper::GetEffectiveVolume(), 1.55f);
-	}
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(68, 2.2f, FColor::Cyan,
-			TEXT("🧤 [VİZÖR TEMİZLENDİ] Eldivenle kask camındaki buğu ve is silindi."));
 	}
 }
 
@@ -2150,11 +2121,6 @@ void AFirefighterCharacter::SwingFireAxe()
 					}
 				}
 
-				if (GEngine)
-				{
-					GEngine->AddOnScreenDebugMessage(63, 4.0f, FColor::Orange,
-						FString::Printf(TEXT("🪓 [KAPI KIRILDI!] %s balta ile açıldı!"), *Label));
-				}
 				return;
 			}
 			else if (Label.Contains(TEXT("Window"), ESearchCase::IgnoreCase))
@@ -2189,14 +2155,6 @@ void AFirefighterCharacter::ToggleLowCrouch()
 	if (GetMesh())
 	{
 		GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, bIsCrouchingLow ? -118.0f : -96.0f));
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(64, 2.5f, FColor::Cyan,
-			bIsCrouchingLow
-				? TEXT("🧎 [EĞİLME AKTİF] Duman tabakasının altında ilerliyorsunuz (Oksijen/Isı koruması +%55).")
-				: TEXT("🧍 [AYAKTA] Normal yürüyüşe dönüldü."));
 	}
 }
 
@@ -2454,11 +2412,6 @@ void AFirefighterCharacter::UpdatePhysicalFireHose(float DeltaTime)
 	if (bIsHoseKinked && bIsSprayingExtinguisher && KinkWarningCooldown <= 0.0f)
 	{
 		KinkWarningCooldown = 3.5f;
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(6, 2.5f, FColor::Orange,
-				TEXT("⚠️ [HORTUM KIVRILDI!] Keskin köşe basıncı düşürüyor — açınızı düzeltin!"));
-		}
 	}
 
 	// Maksimum hortum uzunluğu kısıtı
@@ -2469,7 +2422,7 @@ void AFirefighterCharacter::UpdatePhysicalFireHose(float DeltaTime)
 		AddActorWorldOffset(PullBackDir * (TotalPathLen - MaxHoseLengthCm + 12.0f), true);
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(6, 1.2f, FColor::Red,
+			UFireHintSubsystem::Show(this, 6, 1.2f, FColor::Red,
 				FString::Printf(TEXT("⚠️ [HORTUM MAKSİMUM UZUNLUK: %.0fm] İtfaiye aracını olay yerine daha yakın park edin!"), MaxHoseLengthCm * 0.01f));
 		}
 	}
@@ -2574,14 +2527,6 @@ void AFirefighterCharacter::ToggleNozzleSprayPattern()
 	if (USoundWave* ClickSnd = UFireAudioHelper::GetRadioStaticSound())
 	{
 		UGameplayStatics::PlaySound2D(this, ClickSnd, 0.28f * UFireAudioHelper::GetEffectiveVolume(), bIsFog ? 1.25f : 1.55f);
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(9, 2.8f, bIsFog ? FColor::Cyan : FColor::White,
-			bIsFog
-				? TEXT("🌫️ [NOZUL: GENİŞ SİS PERDESİ (FOG)] %65 Isı Kalkanı + Sıcak Kapı/Gaz Soğutma Aktif!")
-				: TEXT("💧 [NOZUL: DÜZ TAZYİK (JET)] Maksimum Menzil & Derin Söndürme Aktif!"));
 	}
 }
 
