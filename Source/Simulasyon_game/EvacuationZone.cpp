@@ -62,7 +62,7 @@ void AEvacuationZone::BeginPlay() {
     AmbulanceSirenAudio->SetSound(UFireAudioHelper::GetAmbulanceSirenSound());
     AmbulanceSirenAudio->SetVolumeMultiplier(
         0.28f * UFireAudioHelper::GetEffectiveVolume());
-    AmbulanceSirenAudio->Play();
+    // Ambulans olay yerinde park halinde: siren çalmaz, yalnızca ışığı yanar
   }
 }
 
@@ -76,20 +76,12 @@ void AEvacuationZone::Tick(float DeltaTime) {
   }
 
   if (GetWorld()) {
-    DrawDebugCircle(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 15.0f),
-                    ZoneSphere->GetScaledSphereRadius(), 32, FColor::Emerald,
-                    false, 0.05f, 0, 3.5f, FVector(1, 0, 0), FVector(0, 1, 0));
-
     APawn *PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
     const float DistToPlayer =
         PlayerPawn
             ? FVector::Dist(PlayerPawn->GetActorLocation(), GetActorLocation())
             : 100000.0f;
     if (DistToPlayer < 400.0f) {
-      DrawDebugString(GetWorld(),
-                      GetActorLocation() + FVector(0.0f, 0.0f, 60.0f),
-                      TEXT("🚑 Güvenli Ambulans Tahliye Noktası"), nullptr,
-                      FColor::Emerald, 0.05f, false, 0.75f);
     }
   }
 }

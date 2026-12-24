@@ -21,6 +21,7 @@
 #include "Scenarios/RescueCatActor.h"
 #include "Scenarios/TelescopicLadderActor.h"
 #include "FireHintSubsystem.h"
+#include "VictimAnimInstance.h"
 #include "FireSimulationHUD.h"
 #include "DrawDebugHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -41,6 +42,9 @@
 #include "Components/SkyLightComponent.h"
 #include "Engine/SkyLight.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/CapsuleComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -78,7 +82,7 @@ AFirefighterCharacter::AFirefighterCharacter()
 	}
 
 	// Karakter Mesh ve Animasyon Blueprint'i kurucu fonksiyon seviyesinde kesin bağla
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> MeshFinder(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> MeshFinder(TEXT("/Game/FireSimulation/Karakter/SK_Itfaiyeci.SK_Itfaiyeci"));
 	if (MeshFinder.Succeeded() && GetMesh())
 	{
 		GetMesh()->SetSkeletalMeshAsset(MeshFinder.Object);
@@ -147,6 +151,7 @@ void AFirefighterCharacter::BeginPlay()
 
 	// 3D fiziksel dokuma hortum segmentlerini ve FLIR Post-Process materyalini başlat
 	InitializePhysicalHoseVisuals();
+	InitializeAxeMesh();
 	FLIRPostProcessMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_PP_FLIR_Thermal.M_PP_FLIR_Thermal"));
 
 	// Karakter kapsülü duvarların içinden asla geçemez
@@ -172,17 +177,16 @@ void AFirefighterCharacter::BeginPlay()
 	// Karakter modeli (Quinn/Manny) ve yürüme animasyonunu çalışma zamanında da kesinleştir
 	if (USkeletalMeshComponent* MeshComp = GetMesh())
 	{
-		if (MeshComp->GetSkeletalMeshAsset() == nullptr)
+		// Gerçek insan modeli; bulunamazsa eski manken kullanılır
+		USkeletalMesh* CharacterMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FireSimulation/Karakter/SK_Itfaiyeci.SK_Itfaiyeci"));
+		if (!CharacterMesh && MeshComp->GetSkeletalMeshAsset() == nullptr)
 		{
-			USkeletalMesh* CharacterMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"));
-			if (!CharacterMesh)
-			{
-				CharacterMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-			}
-			if (CharacterMesh)
-			{
-				MeshComp->SetSkeletalMeshAsset(CharacterMesh);
-			}
+			CharacterMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		}
+		if (CharacterMesh && MeshComp->GetSkeletalMeshAsset() != CharacterMesh)
+		{
+			MeshComp->EmptyOverrideMaterials();
+			MeshComp->SetSkeletalMeshAsset(CharacterMesh);
 		}
 
 		MeshComp->SetRelativeLocation(FVector(0.0f, 0.0f, -96.0f));
@@ -343,7 +347,9 @@ void AFirefighterCharacter::BeginPlay()
 			{
 				if (AStaticMeshActor* BedSMA = Cast<AStaticMeshActor>(FoundBedActor))
 				{
-					if (BedSMA->GetActorScale3D().GetMax() > 0.45f)
+					// Yalnızca eski, dev ölçekli yatak modeli küçültülür
+					const UStaticMesh* BedModel = BedSMA->GetStaticMeshComponent() ? BedSMA->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+					if (BedModel && BedModel->GetName().Contains(TEXT("bedSingle")) && BedSMA->GetActorScale3D().GetMax() > 0.45f)
 					{
 						BedSMA->SetMobility(EComponentMobility::Movable);
 						BedSMA->SetActorScale3D(FVector(0.24f, 0.24f, 0.24f));
@@ -373,6 +379,7 @@ void AFirefighterCharacter::BeginPlay()
 				FHitResult BedHit;
 				FCollisionQueryParams BedQ;
 				BedQ.AddIgnoredActor(this);
+				BedQ.bTraceComplex = true; // Basit çarpışma kutusu başlık yüksekliğine kadar çıkar
 				if (GetWorld()->LineTraceSingleByChannel(
 					BedHit,
 					FVector(BedOrigin.X, BedOrigin.Y, BedOrigin.Z + BedExtent.Z + 80.0f),
@@ -390,9 +397,6 @@ void AFirefighterCharacter::BeginPlay()
 			{
 				DirToPole = FVector::ForwardVector;
 			}
-
-			// Yatağın uzun eksenine paralel yatış yönü (karakter tam yatağın ortasına uzanır, kenardan sarkmaz!)
-			const FRotator BedLieRot = (BedExtent.X >= BedExtent.Y) ? FRotator(0.0f, 0.0f, 0.0f) : FRotator(0.0f, 90.0f, 0.0f);
 
 			// Yataktan kalkış noktasını zemin taramasıyla doğrula (yatağın hemen yanında güvenli alan)
 			FVector CandidateWakeLoc = BedOrigin + DirToPole * FMath::Clamp(FMath::Max(BedExtent.X, BedExtent.Y) + 85.0f, 115.0f, 165.0f);
@@ -483,34 +487,56 @@ void AFirefighterCharacter::BeginPlay()
 			ApplyStationDutyUniform();
 			SetGearComponentsVisibility(false, false);
 
-			// Karakteri tam yatağın merkezinde, şiltenin hemen üstünde sırtüstü yatır!
-			bIsSleepingInBed = true;
-			const FVector LieLoc(BedOrigin.X, BedOrigin.Y, MattressTopZ + 22.0f);
-			SetActorLocationAndRotation(LieLoc, BedLieRot, false, nullptr, ETeleportType::TeleportPhysics);
-
-			// Yataktayken kamerayı oda içinde, yatağı ve direği görecek açıda tut
-			if (USpringArmComponent* Boom = GetCameraBoom())
+			// Yastık varsa baş oraya gelir; yoksa yatak modelinin baş ucu kullanılır
+			FVector HeadDirection(-1.0f, 0.0f, 0.0f);
+			if (FoundBedActor)
 			{
-				Boom->TargetArmLength = 165.0f;
-				Boom->SocketOffset = FVector(0.0f, 0.0f, 68.0f);
+				// SM_Bed modelinin başlığı -X, eski yatağınki +Y yönündedir
+				const AStaticMeshActor* BedMeshActor = Cast<AStaticMeshActor>(FoundBedActor);
+				const UStaticMesh* BedModel = (BedMeshActor && BedMeshActor->GetStaticMeshComponent()) ? BedMeshActor->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+				const FVector LocalHead = (BedModel && BedModel->GetName().Contains(TEXT("SM_Bed"))) ? FVector(-1.0f, 0.0f, 0.0f) : FVector(0.0f, 1.0f, 0.0f);
+				HeadDirection = FoundBedActor->GetActorRotation().RotateVector(LocalHead).GetSafeNormal2D();
 			}
-
-			if (GetMesh())
+			TArray<AActor*> BedActors;
+			if (FoundBedActor)
 			{
-				GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -10.0f));
-				GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 90.0f));
+				BedActors.Add(FoundBedActor);
 			}
-
-			if (GetCharacterMovement())
+			for (TActorIterator<AStaticMeshActor> PartIt(GetWorld()); PartIt; ++PartIt)
 			{
-				GetCharacterMovement()->DisableMovement();
-				GetCharacterMovement()->Velocity = FVector::ZeroVector;
+#if WITH_EDITOR
+				const FString PartLabel = PartIt->GetActorLabel();
+#else
+				const FString PartLabel = PartIt->GetName();
+#endif
+				if (!PartLabel.Contains(TEXT("Station_Bed1_"), ESearchCase::IgnoreCase)
+					|| FVector::Dist2D(PartIt->GetActorLocation(), BedOrigin) > 250.0f)
+				{
+					continue;
+				}
+				BedActors.Add(*PartIt);
+				if (PartLabel.Contains(TEXT("Pillow"), ESearchCase::IgnoreCase))
+				{
+					FVector PillowOrigin, PillowExtent;
+					PartIt->GetActorBounds(false, PillowOrigin, PillowExtent);
+					const FVector ToPillow = PillowOrigin - BedOrigin;
+					HeadDirection = (BedExtent.X >= BedExtent.Y)
+						? FVector(FMath::Sign(ToPillow.X), 0.0f, 0.0f)
+						: FVector(0.0f, FMath::Sign(ToPillow.Y), 0.0f);
+				}
+				else if (PartLabel.Contains(TEXT("Cover"), ESearchCase::IgnoreCase))
+				{
+					// Gövde yorganın içine gömülmesin, üstüne uzansın
+					FVector CoverOrigin, CoverExtent;
+					PartIt->GetActorBounds(false, CoverOrigin, CoverExtent);
+					MattressTopZ = FMath::Max(MattressTopZ, CoverOrigin.Z + CoverExtent.Z);
+				}
 			}
-
-			if (APlayerController* PC = Cast<APlayerController>(GetController()))
+			if (HeadDirection.IsNearlyZero())
 			{
-				PC->SetControlRotation(FRotator(-28.0f, SavedBedWakeUpRotation.Yaw, 0.0f));
+				HeadDirection = FVector(-1.0f, 0.0f, 0.0f);
 			}
+			BeginSleepInBed(BedOrigin, HeadDirection, FMath::Max(BedExtent.X, BedExtent.Y) * 2.0f, MattressTopZ, BedBottomZ, DirToPole, BedActors);
 		}
 		else
 		{
@@ -630,6 +656,10 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 	{
 		AxeCooldown -= DeltaTime;
 	}
+	UpdateActionAnimations(DeltaTime);
+	UpdateBedAnimation(DeltaTime);
+	UpdateHoseHoldAnimation(DeltaTime);
+	UpdateCameraView(DeltaTime);
 	if (RadioMessageTimer > 0.0f)
 	{
 		RadioMessageTimer -= DeltaTime;
@@ -674,7 +704,9 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 		if (PC->IsInputKeyDown(EKeys::D)) RightInput += 1.0f;
 		if (PC->IsInputKeyDown(EKeys::A)) RightInput -= 1.0f;
 
-		if (ForwardInput != 0.0f || RightInput != 0.0f)
+		// Giyinme, tekme, kaldırma gibi hareketler bitene kadar yürüme ve el işleri kilitli
+		const bool bActionLocked = IsActionLocked();
+		if (!bActionLocked && (ForwardInput != 0.0f || RightInput != 0.0f))
 		{
 			DoMove(RightInput, ForwardInput);
 		}
@@ -689,7 +721,7 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 		}
 
 		// 3. Boşluk (SpaceBar) ile Zıplama
-		if (PC->WasInputKeyJustPressed(EKeys::SpaceBar))
+		if (!bActionLocked && PC->WasInputKeyJustPressed(EKeys::SpaceBar))
 		{
 			DoJumpStart();
 		}
@@ -708,7 +740,7 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 		}
 		else if (!bAutoDemoActive)
 		{
-			if (PC->IsInputKeyDown(EKeys::LeftMouseButton))
+			if (PC->IsInputKeyDown(EKeys::LeftMouseButton) && !bActionLocked)
 			{
 				if (!bIsSprayingExtinguisher)
 				{
@@ -806,13 +838,13 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 		}
 
 		// 5b3. T Tuşu (yatakta değilken): Kapı El / Isı Testi (Backdraft kontrolü)
-		if (!bIsSleepingInBed && PC->WasInputKeyJustPressed(EKeys::T))
+		if (!bIsSleepingInBed && !bActionLocked && PC->WasInputKeyJustPressed(EKeys::T))
 		{
 			PerformDoorHeatCheck();
 		}
 
 		// 5b4. C Tuşu (yaya iken): Eldivenle SCBA kask vizöründeki buğu ve isi temizle!
-		if (!bIsSleepingInBed && PC->WasInputKeyJustPressed(EKeys::C))
+		if (!bIsSleepingInBed && !bActionLocked && PC->WasInputKeyJustPressed(EKeys::C))
 		{
 			WipeVisorWithGlove();
 		}
@@ -875,14 +907,24 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 			TriggerAnimalHerdingSignal();
 		}
 
-		// 6. E Tuşu: Araçlara Binme / Kurtarma / Ekipman Alma (Asla borudan kaymaz)
-		if (PC->WasInputKeyJustPressed(EKeys::E))
+		// 5e. V Tuşu: İtfaiye aracına bin
+		if (!bActionLocked && PC->WasInputKeyJustPressed(EKeys::V))
+		{
+			TryEnterFireTruck();
+			if (!GetController())
+			{
+				return; // Kontrol araca geçti
+			}
+		}
+
+		// 6. E Tuşu: Kurtarma / Ekipman Alma (Araca binmez, borudan kaymaz)
+		if (!bActionLocked && PC->WasInputKeyJustPressed(EKeys::E))
 		{
 			InteractWithNearbyExtinguisher();
 		}
 
 		// 7. R Tuşu: Hortumu İtfaiye Aracından Çek / İkinci R ile Olduğu Yere Bırak / Yerdeki Hortumu Tekrar Al!
-		if (PC->WasInputKeyJustPressed(EKeys::R))
+		if (!bActionLocked && PC->WasInputKeyJustPressed(EKeys::R))
 		{
 			if (bHasTruckHose)
 			{
@@ -941,6 +983,7 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 							bHoseDroppedOnGround = false;
 							bHoseValveOpen = true;
 							HoseCornerAnchors.Empty();
+	bHoseLastClearValid = false;
 							if (EquippedExtinguisher)
 							{
 								EquippedExtinguisher->SetActorHiddenInGame(false);
@@ -1218,38 +1261,10 @@ void AFirefighterCharacter::InteractWithNearbyExtinguisher()
 		for (const FOverlapResult& Overlap : Overlaps)
 		{
 			ACivilianVictim* Victim = Cast<ACivilianVictim>(Overlap.GetActor());
-			if (Victim && !Victim->bIsRescued && !Victim->bIsBeingAssisted)
+			if (Victim && !Victim->bIsRescued && !Victim->bIsBeingAssisted && !Victim->IsBeingLaidDown())
 			{
 				Victim->StartAssisting(this);
-				AssistedVictim = Victim;
-				return;
-			}
-		}
-	}
-
-	// 2.A: İtfaiye Aracı Etkileşimi: Kullanıcının 'Gercekci_itfaye' modeline veya AFireTruckVehicle'a binme (E Tuşu)
-	// Araçtan indikten sonra hemen geri binmeyi önleyen cooldown kontrolü
-	if (VehicleInteractCooldown <= 0.0f)
-	{
-		for (TActorIterator<AFireTruckVehicle> TruckIt(GetWorld()); TruckIt; ++TruckIt)
-		{
-			AFireTruckVehicle* Truck = *TruckIt;
-			if (!Truck || Truck->bIsDriven)
-			{
-				continue;
-			}
-
-			float DistToTruck = FVector::Dist(GetActorLocation(), Truck->GetActorLocation());
-			if (Truck->AttachedUserTruck)
-			{
-				const float DistToUserTruck = FVector::Dist(GetActorLocation(), Truck->AttachedUserTruck->GetActorLocation());
-				DistToTruck = FMath::Min(DistToTruck, DistToUserTruck);
-			}
-
-			// HUD ipucu (600 cm) ile birebir uyumlu biniş menzili
-			if (DistToTruck < 600.0f)
-			{
-				Truck->EnterVehicle(this);
+				AssistedVictim = Victim->bIsBeingAssisted ? Victim : nullptr;
 				return;
 			}
 		}
@@ -1270,143 +1285,75 @@ void AFirefighterCharacter::InteractWithNearbyExtinguisher()
 	}
 }
 
-void AFirefighterCharacter::ApplyFirefighterUniform()
+namespace
 {
-	USkeletalMeshComponent* MeshComp = GetMesh();
-	if (!MeshComp)
+	void SetBodyMaterial(USkeletalMeshComponent* Body, FName Slot, const TCHAR* Path)
 	{
-		return;
+		const int32 Index = Body ? Body->GetMaterialIndex(Slot) : INDEX_NONE;
+		UMaterialInterface* Mat = Index != INDEX_NONE ? LoadObject<UMaterialInterface>(nullptr, Path) : nullptr;
+		if (Mat)
+		{
+			Body->SetMaterial(Index, Mat);
+		}
 	}
 
-	auto SetupDynamicMaterial = [MeshComp](int32 SlotIdx, const FString& DefaultMatPath) -> UMaterialInstanceDynamic*
+	void ShowBodySection(USkeletalMeshComponent* Body, FName Slot, bool bShow)
 	{
-		UMaterialInterface* ExistingMat = MeshComp->GetMaterial(SlotIdx);
-		if (!ExistingMat)
+		const int32 Index = Body ? Body->GetMaterialIndex(Slot) : INDEX_NONE;
+		if (Index != INDEX_NONE)
 		{
-			ExistingMat = LoadObject<UMaterialInterface>(nullptr, *DefaultMatPath);
-			if (ExistingMat)
+			for (int32 Lod = 0; Lod < Body->GetNumLODs(); ++Lod)
 			{
-				MeshComp->SetMaterial(SlotIdx, ExistingMat);
+				Body->ShowMaterialSection(Index, Index, bShow, Lod);
 			}
 		}
+	}
+}
 
-		UMaterialInstanceDynamic* DMI = Cast<UMaterialInstanceDynamic>(MeshComp->GetMaterial(SlotIdx));
-		if (!DMI && ExistingMat)
-		{
-			DMI = MeshComp->CreateDynamicMaterialInstance(SlotIdx, ExistingMat);
-		}
-		return DMI;
-	};
-
-	auto LoadTexture = [](const FString& RelPath) -> UTexture2D*
-	{
-		const FString FullPath = FPaths::Combine(FPaths::ProjectContentDir(), RelPath);
-		if (FPaths::FileExists(FullPath))
-		{
-			return FImageUtils::ImportFileAsTexture2D(FullPath);
-		}
-		return nullptr;
-	};
-
-	auto ApplyTurnoutTexture = [](UMaterialInstanceDynamic* Mat, UTexture2D* DiffuseTex, UTexture2D* NormalTex, const FLinearColor& EmissiveGlow, float GlowPower)
-	{
-		if (!Mat) return;
-
-		// Gerçek itfaiyeci Nomex ripstop ve reflektör bant doku assetlerini bağla
-		if (DiffuseTex)
-		{
-			Mat->SetTextureParameterValue(FName(TEXT("Base Texture")), DiffuseTex);
-			Mat->SetTextureParameterValue(FName(TEXT("BaseTexture")), DiffuseTex);
-			Mat->SetTextureParameterValue(FName(TEXT("Diffuse")), DiffuseTex);
-			Mat->SetTextureParameterValue(FName(TEXT("Texture")), DiffuseTex);
-			Mat->SetTextureParameterValue(FName(TEXT("Base Color")), DiffuseTex);
-			Mat->SetTextureParameterValue(FName(TEXT("BaseColor")), DiffuseTex);
-		}
-
-		if (NormalTex)
-		{
-			Mat->SetTextureParameterValue(FName(TEXT("BNormal")), NormalTex);
-			Mat->SetTextureParameterValue(FName(TEXT("Normal")), NormalTex);
-			Mat->SetTextureParameterValue(FName(TEXT("NormalMap")), NormalTex);
-		}
-
-		// Dokudaki gerçek kumaş lifleri, metal fermuarlar ve reflektörlerin tam net görünmesi için nötr ton
-		Mat->SetVectorParameterValue(FName(TEXT("Paint Tint")), FLinearColor::White);
-		Mat->SetVectorParameterValue(FName(TEXT("Tint")), FLinearColor::White);
-		Mat->SetVectorParameterValue(FName(TEXT("BaseColor")), FLinearColor::White);
-		Mat->SetVectorParameterValue(FName(TEXT("Color")), FLinearColor::White);
-
-		// Duman altında güvenlik reflektörlerinin parlama efekti
-		Mat->SetVectorParameterValue(FName(TEXT("EmissiveColor")), EmissiveGlow);
-		Mat->SetScalarParameterValue(FName(TEXT("EmissivePower")), GlowPower);
-
-		// Yanmaz Nomex / Kevlar ağır hizmet kumaş dokusu
-		Mat->SetScalarParameterValue(FName(TEXT("Roughness")), 0.85f);
-		Mat->SetScalarParameterValue(FName(TEXT("Metallic")), 0.0f);
-		Mat->SetScalarParameterValue(FName(TEXT("MetalPaintRoughness")), 0.85f);
-		Mat->SetScalarParameterValue(FName(TEXT("MetalPaintMetallic")), 0.0f);
-	};
-
-	// 1. Üst Tulum / Müdahale Ceketi (Slot 0):
-	// Koyu lacivert ağır hizmet Nomex kumaş + neon-sarı/gümüş 3'lü reflektör şeritleri
-	UMaterialInstanceDynamic* UpperDynMat = SetupDynamicMaterial(0, TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_01.MI_Quinn_01"));
-	UTexture2D* JacketTex = LoadTexture(TEXT("FireSimulation/Textures/T_Firefighter_Upper_D.png"));
-	UTexture2D* JacketNormal = LoadTexture(TEXT("FireSimulation/Textures/T_Firefighter_Upper_N.png"));
-	ApplyTurnoutTexture(UpperDynMat, JacketTex, JacketNormal, FLinearColor(0.55f, 0.72f, 0.08f), 0.22f);
-
-	// 2. Alt Tulum Pantolonu ve İtfaiyeci Çizmeleri (Slot 1):
-	// Koyu lacivert pantolon + diz/paça neon-sarı/gümüş reflektör şeritleri + siyah itfaiye çizmesi
-	UMaterialInstanceDynamic* LowerDynMat = SetupDynamicMaterial(1, TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_02.MI_Quinn_02"));
-	UTexture2D* PantsTex = LoadTexture(TEXT("FireSimulation/Textures/T_Firefighter_Lower_D.png"));
-	UTexture2D* PantsNormal = LoadTexture(TEXT("FireSimulation/Textures/T_Firefighter_Lower_N.png"));
-	ApplyTurnoutTexture(LowerDynMat, PantsTex, PantsNormal, FLinearColor(0.55f, 0.72f, 0.08f), 0.20f);
+void AFirefighterCharacter::ApplyFirefighterUniform()
+{
+	// Reflektörlü müdahale ceketi ve pantolonu
+	SetBodyMaterial(GetMesh(), TEXT("Jacket1"), TEXT("/Game/FireSimulation/Karakter/MI_Mudahale_Ceket.MI_Mudahale_Ceket"));
+	SetBodyMaterial(GetMesh(), TEXT("Jeans1"), TEXT("/Game/FireSimulation/Karakter/MI_Mudahale_Pantolon.MI_Mudahale_Pantolon"));
 }
 
 void AFirefighterCharacter::SetupFirefighterEquipment()
 {
 	USkeletalMeshComponent* CharacterMesh = GetMesh();
-	if (!CharacterMesh)
+	USkeletalMesh* BodyAsset = CharacterMesh ? CharacterMesh->GetSkeletalMeshAsset() : nullptr;
+	if (!BodyAsset)
 	{
 		return;
 	}
 
-	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-
-	auto MakeMat = [&](const FLinearColor& Col, float Met, float Rough) -> UMaterialInstanceDynamic*
+	// Ekipman modelleri gövdenin ayakta duruş ölçülerine göre yapıldı; kemiğe göre konumları buradan hesaplanır
+	const FReferenceSkeleton& RefSkeleton = BodyAsset->GetRefSkeleton();
+	auto BoneInBodySpace = [&RefSkeleton](FName Bone)
 	{
-		if (!BaseMat) return nullptr;
-		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BaseMat, this);
-		if (M)
+		FTransform Result = FTransform::Identity;
+		for (int32 Index = RefSkeleton.FindBoneIndex(Bone); Index != INDEX_NONE; Index = RefSkeleton.GetParentIndex(Index))
 		{
-			M->SetVectorParameterValue(FName(TEXT("Color")), Col);
-			M->SetScalarParameterValue(FName(TEXT("Metallic")), Met);
-			M->SetScalarParameterValue(FName(TEXT("Roughness")), Rough);
+			Result = Result * RefSkeleton.GetRefBonePose()[Index];
 		}
-		return M;
+		return Result;
 	};
 
-	UMaterialInstanceDynamic* RedHelmetMat = MakeMat(FLinearColor(0.84f, 0.04f, 0.04f), 0.25f, 0.20f);
-	UMaterialInstanceDynamic* BlackGearMat = MakeMat(FLinearColor(0.03f, 0.035f, 0.045f), 0.15f, 0.55f);
-	UMaterialInstanceDynamic* ShieldSilverMat = MakeMat(FLinearColor(0.86f, 0.88f, 0.92f), 0.75f, 0.25f);
-	UMaterialInstanceDynamic* VisorMat = MakeMat(FLinearColor(0.05f, 0.08f, 0.12f), 0.35f, 0.08f);
-	UMaterialInstanceDynamic* RadioBlueMat = MakeMat(FLinearColor(0.05f, 0.38f, 0.88f), 0.10f, 0.35f);
-	UMaterialInstanceDynamic* TankSlateMat = MakeMat(FLinearColor(0.10f, 0.12f, 0.16f), 0.60f, 0.32f);
-
-	auto AttachPart = [&](const TCHAR* CompName, FName SocketName, UStaticMesh* PartMesh, UMaterialInterface* Mat, const FVector& Loc, const FRotator& Rot, const FVector& Scale, bool bIsHelmetPart)
+	auto AttachPart = [&](const TCHAR* CompName, FName Bone, const TCHAR* MeshPath, const TCHAR* MatPath, const FTransform& InBodySpace, bool bIsHelmetPart)
 	{
-		if (!PartMesh) return;
+		UStaticMesh* PartMesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
+		if (!PartMesh || RefSkeleton.FindBoneIndex(Bone) == INDEX_NONE)
+		{
+			return;
+		}
 		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, CompName);
-		Comp->SetupAttachment(CharacterMesh, SocketName);
+		Comp->SetupAttachment(CharacterMesh, Bone);
 		Comp->SetStaticMesh(PartMesh);
-		Comp->SetRelativeLocation(Loc);
-		Comp->SetRelativeRotation(Rot);
-		Comp->SetRelativeScale3D(Scale);
+		Comp->SetRelativeTransform(InBodySpace.GetRelativeTransform(BoneInBodySpace(Bone)));
 		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Comp->SetCastShadow(false);
-		if (Mat) Comp->SetMaterial(0, Mat);
+		if (UMaterialInterface* Mat = MatPath ? LoadObject<UMaterialInterface>(nullptr, MatPath) : nullptr)
+		{
+			Comp->SetMaterial(0, Mat);
+		}
 		Comp->RegisterComponent();
 		if (bIsHelmetPart)
 		{
@@ -1421,62 +1368,17 @@ void AFirefighterCharacter::SetupFirefighterEquipment()
 	HelmetGearComponents.Empty();
 	SCBAGearComponents.Empty();
 
-	// 1. KIRMIZI İTFAİYE KASKI + ÖN ARMA ("57") + SCBA YÜZ MASKESİ (head soketi)
-	if (CharacterMesh->DoesSocketExist(TEXT("head")))
-	{
-		// Kırmızı kask kubbesi
-		AttachPart(TEXT("FF_HelmetDome"), TEXT("head"), SphereMesh, RedHelmetMat,
-			FVector(12.0f, 0.0f, 0.0f), FRotator::ZeroRotator, FVector(0.25f, 0.24f, 0.27f), true);
-		// Geniş kırmızı kask siperliği (kenarlık)
-		AttachPart(TEXT("FF_HelmetBrim"), TEXT("head"), CylMesh, RedHelmetMat,
-			FVector(6.5f, -2.5f, 0.0f), FRotator(0.0f, 0.0f, 90.0f), FVector(0.32f, 0.36f, 0.025f), true);
-		// Ön siyah kalkan plakası + gümüş 57 çerçevesi
-		AttachPart(TEXT("FF_HelmetShield"), TEXT("head"), CubeMesh, BlackGearMat,
-			FVector(14.5f, 12.8f, 0.0f), FRotator(0.0f, 0.0f, -12.0f), FVector(0.11f, 0.02f, 0.09f), true);
-		AttachPart(TEXT("FF_HelmetBadge"), TEXT("head"), CubeMesh, ShieldSilverMat,
-			FVector(14.5f, 13.8f, 0.0f), FRotator(0.0f, 0.0f, -12.0f), FVector(0.06f, 0.01f, 0.06f), true);
-		// SCBA tam yüz cam maskesi & solunum regülatörü
-		AttachPart(TEXT("FF_SCBAMask"), TEXT("head"), SphereMesh, VisorMat,
-			FVector(3.5f, 9.5f, 0.0f), FRotator::ZeroRotator, FVector(0.15f, 0.12f, 0.16f), false);
-		AttachPart(TEXT("FF_SCBARegulator"), TEXT("head"), CylMesh, BlackGearMat,
-			FVector(-1.5f, 14.5f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(0.065f, 0.065f, 0.07f), false);
-	}
-
-	// 2. DİKEY SCBA SIRT OKSİJEN TÜPÜ + GÖĞÜS FENERİ + OMUZ TELSİZİ (spine_03 soketi — SKM_Quinn'de X ekseni yukarı, Y öne bakar!)
-	const FName SpineSocket = CharacterMesh->DoesSocketExist(TEXT("spine_03")) ? TEXT("spine_03") : TEXT("spine_02");
-	if (CharacterMesh->DoesSocketExist(SpineSocket))
-	{
-		// Sırt plaka & DİKEY SCBA oksijen tüpü (Pitch=90 ile silindir Z ekseni kemik X yukarı eksenine hizalanır!)
-		AttachPart(TEXT("FF_SCBABackplate"), SpineSocket, CubeMesh, BlackGearMat,
-			FVector(4.0f, -15.5f, 0.0f), FRotator::ZeroRotator, FVector(0.36f, 0.06f, 0.24f), false);
-		AttachPart(TEXT("FF_SCBATank"), SpineSocket, CylMesh, TankSlateMat,
-			FVector(4.0f, -22.5f, 0.0f), FRotator(90.0f, 0.0f, 0.0f), FVector(0.14f, 0.14f, 0.42f), false);
-		AttachPart(TEXT("FF_SCBAValve"), SpineSocket, CylMesh, ShieldSilverMat,
-			FVector(27.0f, -22.5f, 0.0f), FRotator(90.0f, 0.0f, 0.0f), FVector(0.05f, 0.05f, 0.08f), false);
-
-		// Sağ göğüste kırmızı acil müdahale feneri (Referans Görsel 3)
-		AttachPart(TEXT("FF_ChestFlashlight"), SpineSocket, CylMesh, RedHelmetMat,
-			FVector(6.0f, 15.0f, 10.0f), FRotator(90.0f, 0.0f, 0.0f), FVector(0.045f, 0.045f, 0.13f), false);
-		// Sol omuzda mavi telsiz mikrofonu (Referans Görsel 3)
-		AttachPart(TEXT("FF_ShoulderRadio"), SpineSocket, CubeMesh, RadioBlueMat,
-			FVector(14.0f, 13.5f, -10.0f), FRotator(0.0f, 15.0f, 20.0f), FVector(0.075f, 0.045f, 0.065f), false);
-	}
+	AttachPart(TEXT("FF_Kask"), TEXT("head"), TEXT("/Game/Fab/Firefighter_Helmet/base.base"), TEXT("/Game/FireSimulation/Models/Kask/M_ItfaiyeKaski.M_ItfaiyeKaski"),
+		FTransform(FQuat::Identity, FVector(0.0f, 1.5f, 167.5f), FVector(0.2f)), true);
+	AttachPart(TEXT("FF_YuzMaskesi"), TEXT("head"), TEXT("/Game/FireSimulation/Karakter/SM_Yuz_Maskesi.SM_Yuz_Maskesi"), nullptr, FTransform::Identity, false);
+	AttachPart(TEXT("FF_SolunumTupu"), TEXT("spine_04"), TEXT("/Game/FireSimulation/Karakter/SM_SCBA.SM_SCBA"), nullptr, FTransform::Identity, false);
 }
 
 void AFirefighterCharacter::ApplyStationDutyUniform()
 {
-	USkeletalMeshComponent* MeshComp = GetMesh();
-	if (!MeshComp) return;
-
-	// SkeletalMesh uyumlu sade istasyon kıyafeti (reflektörlü itfaiye tulumu henüz giyilmemiş)
-	if (UMaterialInterface* M0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_01.MI_Quinn_01")))
-	{
-		MeshComp->SetMaterial(0, M0);
-	}
-	if (UMaterialInterface* M1 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_02.MI_Quinn_02")))
-	{
-		MeshComp->SetMaterial(1, M1);
-	}
+	// Lacivert istasyon kıyafeti (reflektörlü müdahale kıyafeti henüz giyilmemiş)
+	SetBodyMaterial(GetMesh(), TEXT("Jacket1"), TEXT("/Game/FireSimulation/Karakter/MI_Istasyon_Ceket.MI_Istasyon_Ceket"));
+	SetBodyMaterial(GetMesh(), TEXT("Jeans1"), TEXT("/Game/FireSimulation/Karakter/MI_Istasyon_Pantolon.MI_Istasyon_Pantolon"));
 }
 
 void AFirefighterCharacter::SetGearComponentsVisibility(bool bShowSCBA, bool bShowHelmet)
@@ -1489,6 +1391,9 @@ void AFirefighterCharacter::SetGearComponentsVisibility(bool bShowSCBA, bool bSh
 	{
 		if (IsValid(Comp)) Comp->SetVisibility(bShowHelmet);
 	}
+	// Tüpün omuz askıları gövde modelinin parçasıdır; saç kaskın altında görünmez
+	ShowBodySection(GetMesh(), TEXT("Backpack1"), bShowSCBA);
+	ShowBodySection(GetMesh(), TEXT("Hair"), !bShowHelmet);
 }
 
 void AFirefighterCharacter::EquipTurnoutGearStage(int32 Stage)
@@ -1496,17 +1401,6 @@ void AFirefighterCharacter::EquipTurnoutGearStage(int32 Stage)
 	if (Stage >= 1)
 	{
 		// 1. Aşama: Reflektörlü yanmaz itfaiye tulumu
-		if (USkeletalMeshComponent* MeshComp = GetMesh())
-		{
-			if (UMaterialInterface* M0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_01.MI_Quinn_01")))
-			{
-				MeshComp->SetMaterial(0, M0);
-			}
-			if (UMaterialInterface* M1 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Mannequins/Materials/Quinn/MI_Quinn_02.MI_Quinn_02")))
-			{
-				MeshComp->SetMaterial(1, M1);
-			}
-		}
 		ApplyFirefighterUniform();
 	}
 	if (Stage >= 2)
@@ -1598,6 +1492,148 @@ void AFirefighterCharacter::TriggerAnimalHerdingSignal()
 	}
 }
 
+void AFirefighterCharacter::BeginSleepInBed(const FVector& BedCenter, const FVector& HeadDirection, float BedLength, float MattressTopZ,
+	float FloorZ, const FVector& PreferredSide, const TArray<AActor*>& BedActors)
+{
+	// Animasyon ölçüleri: gövde, durma noktasının 87 cm arkasına yatar; baş kalçadan 75 cm ileridedir
+	constexpr float LieBehind = 87.0f;
+	constexpr float BedAnimHeight = 50.0f;
+	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 96.0f;
+	const FVector HipPoint = BedCenter + HeadDirection * (BedLength * 0.5f - FMath::Min(119.0f, BedLength * 0.5f));
+
+	// Yatağın iki yanından boş olanı seç; ikisi de boşsa direğe yakın olanı
+	const FVector Perpendicular(-HeadDirection.Y, HeadDirection.X, 0.0f);
+	FVector BestSide = Perpendicular;
+	float BestScore = -1000.0f;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	Params.AddIgnoredActors(BedActors);
+	for (const float Sign : { 1.0f, -1.0f })
+	{
+		const FVector Side = Perpendicular * Sign;
+		const FVector Stand(HipPoint.X + Side.X * (LieBehind + 22.0f), HipPoint.Y + Side.Y * (LieBehind + 22.0f), FloorZ + HalfHeight + 6.0f);
+		float Score = static_cast<float>(FVector::DotProduct(Side, PreferredSide));
+		if (GetWorld()->OverlapBlockingTestByChannel(Stand, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.0f, HalfHeight - 4.0f), Params))
+		{
+			Score -= 10.0f;
+		}
+		FHitResult Floor;
+		if (!GetWorld()->LineTraceSingleByChannel(Floor, Stand, Stand - FVector(0.0f, 0.0f, HalfHeight + 40.0f), ECC_WorldStatic, Params))
+		{
+			Score -= 20.0f;
+		}
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			BestSide = Side;
+		}
+	}
+
+	// Ayakların basacağı zemini yatağın yanında ölç
+	{
+		const FVector Probe(HipPoint.X + BestSide.X * LieBehind, HipPoint.Y + BestSide.Y * LieBehind, FloorZ + 60.0f);
+		FHitResult Floor;
+		if (GetWorld()->LineTraceSingleByChannel(Floor, Probe, Probe - FVector(0.0f, 0.0f, 120.0f), ECC_WorldStatic, Params) && !Floor.bStartPenetrating)
+		{
+			FloorZ = Floor.ImpactPoint.Z;
+		}
+	}
+
+	const FRotator Facing(0.0f, BestSide.Rotation().Yaw, 0.0f);
+	BedStandLocation = FVector(HipPoint.X + BestSide.X * LieBehind, HipPoint.Y + BestSide.Y * LieBehind, FloorZ + HalfHeight + 2.0f);
+	SavedBedWakeUpLocation = BedStandLocation + BestSide * 22.0f;
+	SavedBedWakeUpRotation = Facing;
+	BedMeshLift = FMath::Clamp((MattressTopZ - FloorZ) - BedAnimHeight, -25.0f, 40.0f);
+
+	bIsSleepingInBed = true;
+	bGettingOutOfBed = false;
+	SetActorLocationAndRotation(BedStandLocation, Facing, false, nullptr, ETeleportType::TeleportPhysics);
+	if (GetCharacterMovement())
+	{
+		GetCharacterMovement()->DisableMovement();
+		GetCharacterMovement()->Velocity = FVector::ZeroVector;
+	}
+
+	// Ayak IK'sı yatarken ayakları zemine çekmesin diye yatakta sade animasyon oynatıcı kullanılır
+	const bool bHeadOnLeft = FVector::DotProduct(HeadDirection, -Facing.RotateVector(FVector(0.0f, 1.0f, 0.0f))) > 0.0f;
+	UAnimSequence* Sleep = LoadObject<UAnimSequence>(nullptr, bHeadOnLeft
+		? TEXT("/Game/FireSimulation/Animations/AS_YatakUyku_Sol.AS_YatakUyku_Sol")
+		: TEXT("/Game/FireSimulation/Animations/AS_YatakUyku_Sag.AS_YatakUyku_Sag"));
+	BedGetUpSequence = LoadObject<UAnimSequence>(nullptr, bHeadOnLeft
+		? TEXT("/Game/FireSimulation/Animations/AS_YatakKalkis_Sol.AS_YatakKalkis_Sol")
+		: TEXT("/Game/FireSimulation/Animations/AS_YatakKalkis_Sag.AS_YatakKalkis_Sag"));
+	if (USkeletalMeshComponent* Body = GetMesh())
+	{
+		SavedAnimClass = Body->GetAnimClass();
+		Body->SetAnimInstanceClass(UVictimAnimInstance::StaticClass());
+		if (UVictimAnimInstance* BedAnim = Cast<UVictimAnimInstance>(Body->GetAnimInstance()))
+		{
+			BedAnim->PlayPose(Sleep, 0.0f, true, 1.0f, 0.0f);
+		}
+		Body->SetRelativeLocation(FVector(0.0f, 0.0f, -96.0f + BedMeshLift));
+		Body->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+	}
+
+	// Kamera ayak ucundan, yatan gövdeye bakar
+	BedCameraOffset = -BestSide * LieBehind + HeadDirection * 15.0f + FVector(0.0f, 0.0f, MattressTopZ - BedStandLocation.Z + 25.0f);
+	if (USpringArmComponent* Boom = GetCameraBoom())
+	{
+		Boom->TargetArmLength = 235.0f;
+		Boom->SocketOffset = FVector::ZeroVector;
+		Boom->TargetOffset = BedCameraOffset;
+	}
+	if (AController* Ctrl = GetController())
+	{
+		const FVector Look = (HeadDirection * 0.75f - BestSide * 0.65f).GetSafeNormal2D();
+		Ctrl->SetControlRotation(FRotator(-32.0f, Look.Rotation().Yaw, 0.0f));
+	}
+}
+
+void AFirefighterCharacter::UpdateBedAnimation(float DeltaTime)
+{
+	if (!bGettingOutOfBed)
+	{
+		return;
+	}
+
+	BedElapsed += DeltaTime;
+	const float Alpha = FMath::Clamp(BedElapsed / FMath::Max(0.1f, BedDuration), 0.0f, 1.0f);
+
+	// Oturma ve kalkma sırasında yatak yüksekliği farkı kapanır, ayaklar zemine tam basar
+	const float LiftAlpha = 1.0f - FMath::SmoothStep(0.33f, 0.80f, Alpha);
+	// Ayağa kalkarken yataktan yarım adım uzaklaşır
+	const float StepAlpha = FMath::SmoothStep(0.74f, 0.98f, Alpha);
+	SetActorLocation(FMath::Lerp(BedStandLocation, SavedBedWakeUpLocation, StepAlpha), false, nullptr, ETeleportType::TeleportPhysics);
+	if (USkeletalMeshComponent* Body = GetMesh())
+	{
+		Body->SetRelativeLocation(FVector(0.0f, 0.0f, FMath::Lerp(-98.0f, -96.0f + BedMeshLift, LiftAlpha)));
+	}
+
+	const float CameraAlpha = FMath::SmoothStep(0.25f, 0.95f, Alpha);
+	if (USpringArmComponent* Boom = GetCameraBoom())
+	{
+		Boom->TargetArmLength = FMath::Lerp(235.0f, 260.0f, CameraAlpha);
+		Boom->SocketOffset = FMath::Lerp(FVector::ZeroVector, FVector(0.0f, 45.0f, 45.0f), CameraAlpha);
+		Boom->TargetOffset = FMath::Lerp(BedCameraOffset, FVector::ZeroVector, CameraAlpha);
+	}
+
+	if (Alpha >= 1.0f)
+	{
+		bGettingOutOfBed = false;
+		if (USkeletalMeshComponent* Body = GetMesh())
+		{
+			Body->SetRelativeLocation(FVector(0.0f, 0.0f, -96.0f));
+			Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			Body->SetAnimInstanceClass(SavedAnimClass);
+		}
+		if (GetCharacterMovement())
+		{
+			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+			GetCharacterMovement()->Velocity = FVector::ZeroVector;
+		}
+	}
+}
+
 void AFirefighterCharacter::WakeUpFromBed()
 {
 	if (!bIsSleepingInBed)
@@ -1607,28 +1643,19 @@ void AFirefighterCharacter::WakeUpFromBed()
 
 	bIsSleepingInBed = false;
 
-	if (USpringArmComponent* Boom = GetCameraBoom())
+	// Gözünü ovuşturur, doğrulur, yatağın kenarına oturur ve ayağa kalkar
+	constexpr float Rate = 1.15f;
+	constexpr float StartTime = 0.1f;
+	bGettingOutOfBed = true;
+	BedElapsed = 0.0f;
+	BedDuration = (5.2f - StartTime) / Rate;
+	ActionQueue.Empty();
+	bHasActionFocus = false;
+	bHasActionMoveTarget = false;
+	ActionLockTimer = BedDuration;
+	if (UVictimAnimInstance* BedAnim = GetMesh() ? Cast<UVictimAnimInstance>(GetMesh()->GetAnimInstance()) : nullptr)
 	{
-		Boom->TargetArmLength = 260.0f;
-		Boom->SocketOffset = FVector(0.0f, 45.0f, 45.0f);
-	}
-
-	if (GetMesh())
-	{
-		GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -96.0f));
-		GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-	}
-
-	// Yatağın hemen yanındaki güvenli zemin üzerinde ayağa kalk (tüm 5 haritada dinamik!)
-	const FVector TargetWakeLoc = !SavedBedWakeUpLocation.IsNearlyZero()
-		? SavedBedWakeUpLocation
-		: (GetActorLocation() + FVector(120.0f, 0.0f, 25.0f));
-	SetActorLocationAndRotation(TargetWakeLoc, SavedBedWakeUpRotation, false, nullptr, ETeleportType::TeleportPhysics);
-
-	if (GetCharacterMovement())
-	{
-		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-		GetCharacterMovement()->Velocity = FVector::ZeroVector;
+		BedAnim->PlayPose(BedGetUpSequence, StartTime, false, Rate, 0.35f);
 	}
 
 	// Erken kalkıldıysa ihbar alarmını da hemen başlat
@@ -1674,6 +1701,11 @@ void AFirefighterCharacter::UpdateMovementSpeed()
 	if (StaminaPercent < 20.0f)
 	{
 		TargetSpeed *= 0.76f;
+	}
+
+	if (IsActionLocked())
+	{
+		TargetSpeed = 0.0f;
 	}
 
 	GetCharacterMovement()->MaxWalkSpeed = TargetSpeed;
@@ -2050,12 +2082,29 @@ void AFirefighterCharacter::UpdateThermalTargetsAndSpotTemp()
 
 void AFirefighterCharacter::SwingFireAxe()
 {
-	if (AxeCooldown > 0.0f || !GetWorld())
+	if (AxeCooldown > 0.0f || IsActionLocked() || !GetWorld())
 	{
 		return;
 	}
 
-	AxeCooldown = 0.65f;
+	// Baltayı omuz üstünden savur; darbe, balta hedefe indiği anda işlenir
+	constexpr float Rate = 1.35f;
+	FActionClip Swing;
+	Swing.Path = TEXT("/Game/FireSimulation/Animations/AS_Itfaiyeci_BaltaVurma.AS_Itfaiyeci_BaltaVurma");
+	Swing.Duration = 1.40f / Rate;
+	Swing.Rate = Rate;
+	const FVector SwingFocus = GetActorLocation() + FRotator(0.0f, GetControlRotation().Yaw, 0.0f).Vector() * 200.0f;
+	StartActionSequence({ Swing }, &SwingFocus);
+	AxeCooldown = Swing.Duration + 0.05f;
+	AxeImpactTimer = 0.62f / Rate;
+}
+
+void AFirefighterCharacter::PerformAxeImpact()
+{
+	if (!GetWorld())
+	{
+		return;
+	}
 
 	FVector ViewLoc;
 	FRotator ViewRot;
@@ -2069,7 +2118,9 @@ void AFirefighterCharacter::SwingFireAxe()
 		ViewRot = GetActorRotation();
 	}
 
-	const FVector TraceEnd = ViewLoc + (ViewRot.Vector() * AxeReachDistance);
+	// Kamera karakterin arkasında: menzil kameradan değil, karakterden ölçülür
+	const float CameraBack = FVector::Dist(ViewLoc, GetActorLocation());
+	const FVector TraceEnd = ViewLoc + (ViewRot.Vector() * (CameraBack + AxeReachDistance));
 	FHitResult Hit;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(this);
@@ -2104,7 +2155,7 @@ void AFirefighterCharacter::SwingFireAxe()
 #endif
 			if (Label.Contains(TEXT("Door"), ESearchCase::IgnoreCase) && !Label.Contains(TEXT("Doorway"), ESearchCase::IgnoreCase))
 			{
-				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), Hit.ImpactPoint, 1.25f);
+				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), Hit.ImpactPoint, 0.9f * UFireAudioHelper::GetEffectiveVolume());
 
 				// Kapıyı kır ve geçişi aç
 				HitActor->SetActorEnableCollision(false);
@@ -2125,7 +2176,7 @@ void AFirefighterCharacter::SwingFireAxe()
 			}
 			else if (Label.Contains(TEXT("Window"), ESearchCase::IgnoreCase))
 			{
-				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetGlassBreakSound(), Hit.ImpactPoint, 1.2f);
+				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetGlassBreakSound(), Hit.ImpactPoint, 0.8f * UFireAudioHelper::GetEffectiveVolume());
 				HitActor->SetActorEnableCollision(false);
 				HitActor->SetActorHiddenInGame(true);
 
@@ -2140,8 +2191,422 @@ void AFirefighterCharacter::SwingFireAxe()
 		}
 	}
 
-	// Boşa veya sert yüzeye balta darbesi sesi
-	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), GetActorLocation() + GetActorForwardVector() * 80.0f, 0.55f, 1.25f);
+	// Sert yüzeye balta darbesi sesi (boşa savurma sessizdir)
+	if (Hit.bBlockingHit)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), Hit.ImpactPoint, 0.35f * UFireAudioHelper::GetEffectiveVolume(), 1.25f);
+	}
+}
+
+void AFirefighterCharacter::InitializeAxeMesh()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	UStaticMesh* AxeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fab/Firefighter_wood_axe/axe1.axe1"));
+	if (!Body || !AxeMesh || AxeMeshComponent || !Body->DoesSocketExist(TEXT("hand_r")))
+	{
+		return;
+	}
+
+	AxeMeshComponent = NewObject<UStaticMeshComponent>(this, TEXT("FF_FireAxe"));
+	AxeMeshComponent->SetStaticMesh(AxeMesh);
+	AxeMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AxeMeshComponent->SetupAttachment(Body, TEXT("hand_r"));
+	AxeMeshComponent->RegisterComponent();
+	// Sap başparmak yönünde ilerler, ağız parmakların baktığı yöne döner
+	AxeMeshComponent->SetRelativeLocationAndRotation(FVector(-8.0f, -12.0f, -3.0f),
+		FRotationMatrix::MakeFromXZ(FVector(0.0f, -1.0f, 0.0f), FVector(1.0f, 0.0f, 0.0f)).Rotator());
+	AxeMeshComponent->SetVisibility(false);
+}
+
+bool AFirefighterCharacter::PlayActionClip(const FActionClip& Clip)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	UAnimInstance* Anim = Body ? Body->GetAnimInstance() : nullptr;
+	UAnimSequence* Sequence = LoadObject<UAnimSequence>(nullptr, Clip.Path);
+	ActionClipTimer = Clip.Duration;
+	if (!Anim || !Sequence || !Body->GetSkeletalMeshAsset())
+	{
+		return false;
+	}
+
+	// Animasyon paketlerinin iskelet dosyaları farklı, kemik adları aynı
+	if (USkeleton* BodySkeleton = Body->GetSkeletalMeshAsset()->GetSkeleton())
+	{
+		if (Sequence->GetSkeleton() && Sequence->GetSkeleton() != BodySkeleton)
+		{
+			BodySkeleton->AddCompatibleSkeleton(Sequence->GetSkeleton());
+		}
+	}
+
+	const int32 LoopCount = Clip.bLoop ? 200 : 1;
+	ActiveActionMontage = Anim->PlaySlotAnimationAsDynamicMontage(Sequence, FName(TEXT("DefaultSlot")),
+		0.22f, 0.28f, Clip.Rate, LoopCount, -1.0f, Clip.Start);
+	return ActiveActionMontage != nullptr;
+}
+
+void AFirefighterCharacter::StartActionSequence(const TArray<FActionClip>& Clips, const FVector* FocusPoint)
+{
+	if (Clips.IsEmpty())
+	{
+		return;
+	}
+
+	ActionQueue = Clips;
+	ActionLockTimer = 0.0f;
+	for (const FActionClip& Clip : Clips)
+	{
+		ActionLockTimer += Clip.Duration;
+	}
+	bWorkPose = false;
+	bHasActionMoveTarget = false;
+	bHasActionFocus = (FocusPoint != nullptr);
+	if (FocusPoint)
+	{
+		ActionFocus = *FocusPoint;
+	}
+	StopExtinguishAction();
+
+	const FActionClip First = ActionQueue[0];
+	ActionQueue.RemoveAt(0);
+	PlayActionClip(First);
+}
+
+void AFirefighterCharacter::UpdateActionAnimations(float DeltaTime)
+{
+	if (AxeMeshComponent)
+	{
+		const bool bShowAxe = (ActiveTool == EFirefighterTool::FireAxe) && !bIsSleepingInBed && !AssistedVictim && !bWorkPose
+			&& (ActionLockTimer <= 0.0f || AxeCooldown > 0.0f);
+		if (AxeMeshComponent->GetVisibleFlag() != bShowAxe)
+		{
+			AxeMeshComponent->SetVisibility(bShowAxe);
+		}
+	}
+
+	if (AxeImpactTimer > 0.0f)
+	{
+		AxeImpactTimer -= DeltaTime;
+		if (AxeImpactTimer <= 0.0f)
+		{
+			PerformAxeImpact();
+		}
+	}
+
+	// Çalışma duruşu: tuş bırakılınca doğrul
+	if (bWorkPose)
+	{
+		WorkHoldTimer -= DeltaTime;
+		if (WorkHoldTimer <= 0.0f)
+		{
+			FActionClip Stand;
+			Stand.Path = TEXT("/Game/MC_Sample/Animations/Drill/am_StandDrillLow_Trans_Stand.am_StandDrillLow_Trans_Stand");
+			Stand.Start = 0.25f;
+			Stand.Rate = 1.7f;
+			Stand.Duration = 0.7f;
+			const FVector Focus = ActionFocus;
+			StartActionSequence({ Stand }, &Focus);
+		}
+	}
+
+	if (IsActionLocked())
+	{
+		if (bHasActionFocus)
+		{
+			const FVector ToFocus = (ActionFocus - GetActorLocation()).GetSafeNormal2D();
+			if (!ToFocus.IsNearlyZero())
+			{
+				SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.0f, ToFocus.Rotation().Yaw, 0.0f), DeltaTime, 9.0f));
+			}
+		}
+		if (bHasActionMoveTarget)
+		{
+			FVector Target = ActionMoveTarget;
+			Target.Z = GetActorLocation().Z;
+			SetActorLocation(FMath::VInterpConstantTo(GetActorLocation(), Target, DeltaTime, 260.0f), true);
+		}
+	}
+
+	// Giyinirken kamera yana geçer, hareket görünür
+	if (ActionViewTimer > 0.0f)
+	{
+		ActionViewTimer -= DeltaTime;
+		if (AController* Ctrl = GetController())
+		{
+			Ctrl->SetControlRotation(FMath::RInterpTo(Ctrl->GetControlRotation(), FRotator(-10.0f, ActionViewYaw, 0.0f), DeltaTime, 3.0f));
+		}
+	}
+
+	if (ActionLockTimer > 0.0f)
+	{
+		ActionLockTimer -= DeltaTime;
+		ActionClipTimer -= DeltaTime;
+		if (ActionClipTimer <= 0.0f && ActionQueue.Num() > 0)
+		{
+			const FActionClip Next = ActionQueue[0];
+			ActionQueue.RemoveAt(0);
+			PlayActionClip(Next);
+		}
+		else if (ActionLockTimer <= 0.0f)
+		{
+			ActionQueue.Empty();
+			bHasActionMoveTarget = false;
+			if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+			{
+				if (ActiveActionMontage)
+				{
+					Anim->Montage_Stop(0.3f, ActiveActionMontage);
+				}
+			}
+			ActiveActionMontage = nullptr;
+		}
+	}
+}
+
+float AFirefighterCharacter::PlayDoorKick(const FVector& DoorCenter)
+{
+	if (IsActionLocked())
+	{
+		return 0.0f;
+	}
+
+	FActionClip Kick;
+	Kick.Path = TEXT("/Game/Free_Interaction_Animation/Animations/Door/anim_OpenDoor_Kick_R.anim_OpenDoor_Kick_R");
+	Kick.Duration = 1.05f;
+	StartActionSequence({ Kick }, &DoorCenter);
+
+	// Ayağın kapıya değeceği mesafeye geç
+	const FVector Away = (GetActorLocation() - DoorCenter).GetSafeNormal2D();
+	ActionMoveTarget = DoorCenter + Away * 100.0f;
+	bHasActionMoveTarget = !Away.IsNearlyZero();
+	return Kick.Duration;
+}
+
+float AFirefighterCharacter::PlayDressingAnimation(const FVector& LockerLocation)
+{
+	constexpr float Rate = 1.5f;
+	FActionClip Dress;
+	Dress.Path = TEXT("/Game/FireSimulation/Animations/AS_Itfaiyeci_Giyinme.AS_Itfaiyeci_Giyinme");
+	Dress.Rate = Rate;
+	Dress.Duration = 12.0f / Rate;
+	StartActionSequence({ Dress }, &LockerLocation);
+
+	const FVector ToLocker = (LockerLocation - GetActorLocation()).GetSafeNormal2D();
+	ActionMoveTarget = LockerLocation - ToLocker * 95.0f;
+	bHasActionMoveTarget = !ToLocker.IsNearlyZero();
+
+	// Kamerayı daha boş olan yana al
+	const float FaceYaw = ToLocker.Rotation().Yaw;
+	float BestFree = -1.0f;
+	for (const float Side : { 105.0f, -105.0f })
+	{
+		const FVector Back = -FRotator(0.0f, FaceYaw + Side, 0.0f).Vector();
+		FHitResult Hit;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		const FVector From = GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
+		const bool bHit = GetWorld() && GetWorld()->LineTraceSingleByChannel(Hit, From, From + Back * 320.0f, ECC_Camera, Params);
+		const float Free = bHit ? Hit.Distance : 320.0f;
+		if (Free > BestFree)
+		{
+			BestFree = Free;
+			ActionViewYaw = FaceYaw + Side;
+		}
+	}
+	ActionViewTimer = 1.6f;
+	return Dress.Duration;
+}
+
+void AFirefighterCharacter::PlayVictimHandlingAnimation(const FVector& FocusPoint, float Duration)
+{
+	if (Duration < 1.0f)
+	{
+		return;
+	}
+
+	FActionClip Bend;
+	Bend.Path = TEXT("/Game/MC_Sample/Animations/Drill/am_Stand_Trans_StandDrillLow.am_Stand_Trans_StandDrillLow");
+	Bend.Rate = 1.6f;
+	Bend.Duration = 0.85f;
+
+	FActionClip Stand;
+	Stand.Path = TEXT("/Game/MC_Sample/Animations/Drill/am_StandDrillLow_Trans_Stand.am_StandDrillLow_Trans_Stand");
+	Stand.Start = 0.2f;
+	Stand.Rate = 1.5f;
+	Stand.Duration = 0.9f;
+
+	FActionClip Hold;
+	Hold.Path = TEXT("/Game/MC_Sample/Animations/Drill/am_StandDrillLow_01_Drill.am_StandDrillLow_01_Drill");
+	Hold.Rate = 0.35f;
+	Hold.bLoop = true;
+	Hold.Duration = Duration - Bend.Duration - Stand.Duration;
+
+	TArray<FActionClip> Clips;
+	Clips.Add(Bend);
+	if (Hold.Duration > 0.1f)
+	{
+		Clips.Add(Hold);
+	}
+	Clips.Add(Stand);
+	StartActionSequence(Clips, &FocusPoint);
+}
+
+void AFirefighterCharacter::UpdateHoseHoldAnimation(float DeltaTime)
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Anim || !Move)
+	{
+		return;
+	}
+
+	const bool bHold = bHasTruckHose && ActiveTool == EFirefighterTool::Extinguisher && !IsActionLocked() && !bWorkPose
+		&& !AssistedVictim && !bIsSleepingInBed && !IsHidden() && Move->MovementMode == MOVE_Walking;
+
+	// Su sıkarken gövde kameranın baktığı yöne döner, yürürken yan yan gider
+	const bool bAimLocked = bHold && bIsSprayingExtinguisher;
+	Move->bOrientRotationToMovement = !bAimLocked;
+	if (bAimLocked && GetController())
+	{
+		const FRotator Target(0.0f, GetController()->GetControlRotation().Yaw, 0.0f);
+		SetActorRotation(FMath::RInterpTo(GetActorRotation(), Target, DeltaTime, 9.0f));
+	}
+
+	int32 NewState = 0;
+	const FVector LocalVel = GetActorRotation().UnrotateVector(GetVelocity());
+	const float Speed = LocalVel.Size2D();
+	if (bHold)
+	{
+		if (Speed < 20.0f) NewState = 1;
+		else if (FMath::Abs(LocalVel.X) >= FMath::Abs(LocalVel.Y)) NewState = (LocalVel.X >= 0.0f) ? 2 : 3;
+		else NewState = (LocalVel.Y < 0.0f) ? 4 : 5;
+	}
+
+	if (NewState == 0)
+	{
+		if (HoseHoldState != 0 && HoseHoldMontage)
+		{
+			Anim->Montage_Stop(0.25f, HoseHoldMontage);
+		}
+		HoseHoldState = 0;
+		HoseHoldMontage = nullptr;
+		return;
+	}
+
+	if (NewState != HoseHoldState || !HoseHoldMontage || !Anim->Montage_IsPlaying(HoseHoldMontage))
+	{
+		static const TCHAR* Clips[] = {
+			TEXT("/Game/Characters/Mannequins/Anims/Rifle/MF_Rifle_Idle_ADS.MF_Rifle_Idle_ADS"),
+			TEXT("/Game/Characters/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_Fwd.MF_Rifle_Walk_Fwd"),
+			TEXT("/Game/Characters/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_Bwd.MF_Rifle_Walk_Bwd"),
+			TEXT("/Game/Characters/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_Left.MF_Rifle_Walk_Left"),
+			TEXT("/Game/Characters/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_Right.MF_Rifle_Walk_Right")
+		};
+		if (UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, Clips[NewState - 1]))
+		{
+			HoseHoldMontage = Anim->PlaySlotAnimationAsDynamicMontage(Clip, FName(TEXT("DefaultSlot")), 0.22f, 0.22f, 1.0f, 500);
+		}
+		HoseHoldState = NewState;
+	}
+
+	if (HoseHoldMontage && NewState >= 2)
+	{
+		// Adımlar yerde kaymasın: oynatma hızı yürüme hızını izler
+		Anim->Montage_SetPlayRate(HoseHoldMontage, FMath::Clamp(Speed / 230.0f, 0.6f, 1.9f));
+	}
+}
+
+void AFirefighterCharacter::UpdateCameraView(float DeltaTime)
+{
+	const UCameraComponent* Cam = GetFollowCamera();
+	USpringArmComponent* Boom = GetCameraBoom();
+	if (!Cam || !Boom || !GetMesh())
+	{
+		return;
+	}
+
+	// Kazazede taşırken kamera biraz geri ve sağa açılır: iki gövde de görünür
+	if (!bIsSleepingInBed && (AssistedVictim || bCarryCameraActive))
+	{
+		const bool bCarry = (AssistedVictim != nullptr);
+		const float ArmGoal = bCarry ? 310.0f : 260.0f;
+		const float SideGoal = bCarry ? 62.0f : 45.0f;
+		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, ArmGoal, DeltaTime, 4.0f);
+		Boom->SocketOffset.Y = FMath::FInterpTo(Boom->SocketOffset.Y, SideGoal, DeltaTime, 4.0f);
+		bCarryCameraActive = bCarry || FMath::Abs(Boom->TargetArmLength - ArmGoal) > 1.0f;
+	}
+
+	// Kamera duvara dayanıp gövdenin içine girerse model oyuncuya çizilmez (iç yüzeyler görünmez)
+	const FVector CamLoc = Cam->GetComponentLocation();
+	const FVector Center = GetActorLocation();
+	const float BodyDist = FMath::PointDistToSegment(CamLoc, Center - FVector(0.0f, 0.0f, 70.0f), Center + FVector(0.0f, 0.0f, 75.0f));
+	const bool bHideBody = !bIsSleepingInBed && BodyDist < (bBodyHiddenFromCamera ? 78.0f : 66.0f);
+	if (bHideBody != bBodyHiddenFromCamera)
+	{
+		bBodyHiddenFromCamera = bHideBody;
+		TArray<USceneComponent*> Parts;
+		GetMesh()->GetChildrenComponents(true, Parts);
+		Parts.Add(GetMesh());
+		for (USceneComponent* Part : Parts)
+		{
+			if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Part))
+			{
+				Prim->SetOwnerNoSee(bHideBody);
+			}
+		}
+	}
+
+	// Taşınan kazazede kameranın tam önündeyse aynı şekilde gizlenir
+	ACivilianVictim* VictimToHide = nullptr;
+	if (AssistedVictim && AssistedVictim->VictimSkeletalMesh)
+	{
+		const FVector VLoc = AssistedVictim->GetActorLocation();
+		if (FMath::PointDistToSegment(CamLoc, VLoc - FVector(0.0f, 0.0f, 60.0f), VLoc + FVector(0.0f, 0.0f, 75.0f)) < 55.0f)
+		{
+			VictimToHide = AssistedVictim;
+		}
+	}
+	if (CameraHiddenVictim.Get() != VictimToHide)
+	{
+		if (ACivilianVictim* Old = CameraHiddenVictim.Get())
+		{
+			Old->VictimSkeletalMesh->SetVisibility(true, true);
+		}
+		if (VictimToHide)
+		{
+			VictimToHide->VictimSkeletalMesh->SetVisibility(false, true);
+		}
+		CameraHiddenVictim = VictimToHide;
+	}
+}
+
+void AFirefighterCharacter::HoldWorkAnimation(const FVector& FocusPoint)
+{
+	WorkHoldTimer = 0.18f;
+	if (bWorkPose || ActionLockTimer > 0.0f)
+	{
+		return;
+	}
+
+	StopExtinguishAction();
+	bWorkPose = true;
+	bHasActionFocus = true;
+	bHasActionMoveTarget = false;
+	ActionFocus = FocusPoint;
+
+	FActionClip Work;
+	Work.Path = TEXT("/Game/MC_Sample/Animations/Drill/am_StandDrillLow_01_Drill.am_StandDrillLow_01_Drill");
+	Work.bLoop = true;
+	PlayActionClip(Work);
+}
+
+FVector AFirefighterCharacter::GetHandsMidpoint() const
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	if (!Body)
+	{
+		return GetActorLocation();
+	}
+	return (Body->GetSocketLocation(TEXT("hand_l")) + Body->GetSocketLocation(TEXT("hand_r"))) * 0.5f;
 }
 
 void AFirefighterCharacter::ToggleLowCrouch()
@@ -2193,6 +2658,42 @@ void AFirefighterCharacter::TriggerRadioReport()
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(65, 6.5f, FColor::Yellow, LastRadioMessage);
+	}
+}
+
+void AFirefighterCharacter::TryEnterFireTruck()
+{
+	// Kazazede taşırken araca binilmez
+	if (!GetWorld() || AssistedVictim || bIsSleepingInBed)
+	{
+		return;
+	}
+
+	// Araçtan indikten sonra hemen geri binmeyi önleyen cooldown kontrolü
+	if (VehicleInteractCooldown <= 0.0f)
+	{
+		for (TActorIterator<AFireTruckVehicle> TruckIt(GetWorld()); TruckIt; ++TruckIt)
+		{
+			AFireTruckVehicle* Truck = *TruckIt;
+			if (!Truck || Truck->bIsDriven)
+			{
+				continue;
+			}
+
+			float DistToTruck = FVector::Dist(GetActorLocation(), Truck->GetActorLocation());
+			if (Truck->AttachedUserTruck)
+			{
+				const float DistToUserTruck = FVector::Dist(GetActorLocation(), Truck->AttachedUserTruck->GetActorLocation());
+				DistToTruck = FMath::Min(DistToTruck, DistToUserTruck);
+			}
+
+			// HUD ipucu (600 cm) ile birebir uyumlu biniş menzili
+			if (DistToTruck < 600.0f)
+			{
+				Truck->EnterVehicle(this);
+				return;
+			}
+		}
 	}
 }
 
@@ -2268,6 +2769,7 @@ void AFirefighterCharacter::HidePhysicalFireHose()
 	bIsHoseKinked = false;
 	CurrentHosePathLengthCm = 0.0f;
 	HoseCornerAnchors.Empty();
+	bHoseLastClearValid = false;
 
 	if (HoseNozzleMesh)
 	{
@@ -2312,13 +2814,24 @@ void AFirefighterCharacter::UpdatePhysicalFireHose(float DeltaTime)
 				PC->GetPlayerViewPoint(CamLoc, CamRot);
 				AimDir = CamRot.Vector().GetSafeNormal();
 			}
-			const FVector HandOrigin = GetActorLocation()
-				+ GetActorForwardVector() * 34.0f
-				+ GetActorRightVector() * 20.0f
-				+ FVector(0.0f, 0.0f, bIsCrouchingLow ? 6.0f : 28.0f);
-			HoseNozzleMesh->SetWorldLocation(HandOrigin);
-			HoseNozzleMesh->SetWorldRotation(AimDir.Rotation());
-			HoseNozzleMesh->SetWorldScale3D(FVector(0.95f));
+			// Lans iki avucun arasında durur; yönü bakışı izler ama ellerden kopmaz
+			const USkeletalMeshComponent* Body = GetMesh();
+			auto Palm = [Body](const TCHAR* Hand, const TCHAR* Finger)
+			{
+				return FMath::Lerp(Body->GetSocketLocation(Hand), Body->GetSocketLocation(Finger), 0.8f);
+			};
+			const FVector RightPalm = Palm(TEXT("hand_r"), TEXT("middle_01_r"));
+			const FVector LeftPalm = Palm(TEXT("hand_l"), TEXT("middle_01_l"));
+			const FRotator BodyRot(0.0f, GetActorRotation().Yaw, 0.0f);
+			const FRotator AimDelta = (AimDir.Rotation() - BodyRot).GetNormalized();
+			const FRotator NozzleRot(
+				FMath::Clamp(AimDelta.Pitch, -35.0f, 35.0f),
+				BodyRot.Yaw + FMath::Clamp(AimDelta.Yaw, -35.0f, 35.0f),
+				0.0f);
+			const FVector Grip = (HoseHoldState > 0) ? (RightPalm + LeftPalm) * 0.5f : RightPalm;
+			constexpr float NozzleScale = 0.95f;
+			HoseNozzleMesh->SetWorldScale3D(FVector(NozzleScale));
+			HoseNozzleMesh->SetWorldLocationAndRotation(Grip - NozzleRot.Vector() * 4.0f * NozzleScale, NozzleRot);
 			HoseNozzleMesh->SetVisibility(true);
 		}
 		else if (bHoseDroppedOnGround)
@@ -2350,29 +2863,56 @@ void AFirefighterCharacter::UpdatePhysicalFireHose(float DeltaTime)
 		WallQuery.AddIgnoredActor(*FireIt);
 	}
 
-	// Son düğümden (veya makaradan) lansa görüş hattı duvar/kapı kasası ile kesiliyorsa köşe düğümü ekle
-	const FVector LastAnchor = (HoseCornerAnchors.Num() > 0) ? HoseCornerAnchors.Last() : TruckReelPos;
-	FHitResult WrapHit;
-	const FVector TraceFrom = LastAnchor + FVector(0.0f, 0.0f, 18.0f);
-	const FVector TraceTo = EndPos + FVector(0.0f, 0.0f, 12.0f);
-	if (FVector::Dist(TraceFrom, TraceTo) > 120.0f &&
-		GetWorld()->LineTraceSingleByChannel(WrapHit, TraceFrom, TraceTo, ECC_WorldStatic, WallQuery))
+	// Hortum, oyuncunun geçtiği yolu izler: son düğüm ile el arasına duvar girince,
+	// ikisini de gören son konuma düğüm konur. Böylece hortum duvardan geçmez, kapıdan dolanır.
+	auto HoseFloorPoint = [this, &WallQuery](const FVector& From)
 	{
-		const FVector NewCorner = WrapHit.ImpactPoint + WrapHit.ImpactNormal * 24.0f;
-		if (HoseCornerAnchors.Num() < 8 && FVector::Dist2D(NewCorner, LastAnchor) > 85.0f && FVector::Dist2D(NewCorner, EndPos) > 75.0f)
+		FHitResult Floor;
+		if (GetWorld()->LineTraceSingleByChannel(Floor, From, From - FVector(0.0f, 0.0f, 260.0f), ECC_WorldStatic, WallQuery))
+		{
+			return Floor.ImpactPoint + FVector(0.0f, 0.0f, 28.0f);
+		}
+		return From - FVector(0.0f, 0.0f, 60.0f);
+	};
+	auto HosePathClear = [this, &WallQuery](const FVector& From, const FVector& To)
+	{
+		FHitResult Hit;
+		if (!GetWorld()->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_WorldStatic,
+			FCollisionShape::MakeSphere(7.0f), WallQuery))
+		{
+			return true;
+		}
+		// Çalı, taş ve küçük eşya hortumu tutmaz; yalnızca duvar ve ağaç gibi büyük engeller köşe oluşturur
+		const UPrimitiveComponent* Obstacle = Hit.GetComponent();
+		return Obstacle && Obstacle->Bounds.BoxExtent.Z < 60.0f;
+	};
+	const FVector ReelPoint = HoseFloorPoint(TruckReelPos);
+	const FVector HandPoint = bHasTruckHose ? HoseFloorPoint(GetActorLocation()) : (DroppedHoseLocation + FVector(0.0f, 0.0f, 24.0f));
+	const FVector LastAnchor = (HoseCornerAnchors.Num() > 0) ? HoseCornerAnchors.Last() : ReelPoint;
+	if (HosePathClear(LastAnchor, HandPoint))
+	{
+		HoseLastClearPoint = HandPoint;
+		bHoseLastClearValid = true;
+
+		// Geri dönülünce gereksiz kalan düğümü çöz
+		if (HoseCornerAnchors.Num() > 0)
+		{
+			const FVector PrevAnchor = (HoseCornerAnchors.Num() >= 2) ? HoseCornerAnchors[HoseCornerAnchors.Num() - 2] : ReelPoint;
+			if (HosePathClear(PrevAnchor, HandPoint))
+			{
+				HoseCornerAnchors.Pop();
+			}
+		}
+	}
+	else if (HoseCornerAnchors.Num() < 32)
+	{
+		const FVector NewCorner = bHoseLastClearValid ? HoseLastClearPoint : HandPoint;
+		if (FVector::Dist(NewCorner, LastAnchor) > 15.0f)
 		{
 			HoseCornerAnchors.Add(NewCorner);
 		}
-	}
-	else if (HoseCornerAnchors.Num() > 0)
-	{
-		// Geri dönüldüğünde bir önceki düğümden lansa engel kalmadıysa son köşe düğümünü çöz
-		const FVector PrevAnchor = (HoseCornerAnchors.Num() >= 2) ? HoseCornerAnchors[HoseCornerAnchors.Num() - 2] : TruckReelPos;
-		FHitResult ClearHit;
-		if (!GetWorld()->LineTraceSingleByChannel(ClearHit, PrevAnchor + FVector(0.0f, 0.0f, 18.0f), TraceTo, ECC_WorldStatic, WallQuery))
-		{
-			HoseCornerAnchors.Pop();
-		}
+		HoseLastClearPoint = HandPoint;
+		bHoseLastClearValid = true;
 	}
 
 	// Tüm kontrol noktalarını birleştir: [TruckReelPos, ...HoseCornerAnchors, EndPos]
@@ -2419,56 +2959,57 @@ void AFirefighterCharacter::UpdatePhysicalFireHose(float DeltaTime)
 	{
 		const FVector PullTarget = (ControlNodes.Num() >= 2) ? ControlNodes[ControlNodes.Num() - 2] : TruckReelPos;
 		const FVector PullBackDir = (PullTarget - EndPos).GetSafeNormal2D();
-		AddActorWorldOffset(PullBackDir * (TotalPathLen - MaxHoseLengthCm + 12.0f), true);
-		if (GEngine)
+		// Hortum gergin: yalnızca daha uzağa gitmeyi keser. Oyuncu olduğu yerde serbestçe döner, yana ve geri yürür
+		const float Overshoot = TotalPathLen - MaxHoseLengthCm;
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
 		{
-			UFireHintSubsystem::Show(this, 6, 1.2f, FColor::Red,
-				FString::Printf(TEXT("⚠️ [HORTUM MAKSİMUM UZUNLUK: %.0fm] İtfaiye aracını olay yerine daha yakın park edin!"), MaxHoseLengthCm * 0.01f));
+			const float OutwardSpeed = FVector::DotProduct(Move->Velocity, -PullBackDir);
+			if (OutwardSpeed > 0.0f)
+			{
+				Move->Velocity += PullBackDir * OutwardSpeed;
+			}
+		}
+		if (Overshoot > 15.0f)
+		{
+			AddActorWorldOffset(PullBackDir * FMath::Min(Overshoot - 15.0f, 180.0f * DeltaTime), true);
 		}
 	}
 
-	// 4. Yol Boyunca 17 Düzgün Örnek Nokta Çıkar & Zemin Teması (Ground Conform) Uygula
+	// 4. Örnek noktalar: her düğüm mutlaka bir örnek noktadır, böylece hortum köşeyi kesip duvara girmez
 	const int32 NumPts = PhysicalHoseSegments.Num() + 1;
+	const int32 NumLegs = ControlNodes.Num() - 1;
 	TArray<FVector> SampledPts;
 	SampledPts.Reserve(NumPts);
-
-	for (int32 p = 0; p < NumPts; ++p)
+	SampledPts.Add(ControlNodes[0]);
+	int32 SegmentsLeft = NumPts - 1;
+	float LengthLeft = TotalPathLen;
+	for (int32 Leg = 0; Leg < NumLegs; ++Leg)
 	{
-		const float DistAlong = (TotalPathLen > 1.0f)
-			? (TotalPathLen * (static_cast<float>(p) / static_cast<float>(NumPts - 1)))
-			: 0.0f;
-
-		FVector Pt = TruckReelPos;
-		float Accum = 0.0f;
-		for (int32 i = 0; i + 1 < ControlNodes.Num(); ++i)
+		const float LegLen = FVector::Dist(ControlNodes[Leg], ControlNodes[Leg + 1]);
+		const int32 LegsAfter = NumLegs - Leg - 1;
+		int32 Count = (LegsAfter == 0) ? SegmentsLeft : FMath::RoundToInt(SegmentsLeft * LegLen / FMath::Max(1.0f, LengthLeft));
+		Count = FMath::Clamp(Count, 1, FMath::Max(1, SegmentsLeft - LegsAfter));
+		for (int32 i = 1; i <= Count; ++i)
 		{
-			const float SegL = FVector::Dist(ControlNodes[i], ControlNodes[i + 1]);
-			if (Accum + SegL >= DistAlong || i + 2 == ControlNodes.Num())
-			{
-				const float LocalAlpha = (SegL > 1.0f) ? FMath::Clamp((DistAlong - Accum) / SegL, 0.0f, 1.0f) : 0.0f;
-				Pt = FMath::Lerp(ControlNodes[i], ControlNodes[i + 1], LocalAlpha);
-				break;
-			}
-			Accum += SegL;
+			SampledPts.Add(FMath::Lerp(ControlNodes[Leg], ControlNodes[Leg + 1], static_cast<float>(i) / Count));
 		}
+		SegmentsLeft -= Count;
+		LengthLeft -= LegLen;
+	}
 
-		// Ara noktaları gerçek zemine oturt (ilk ve son uçlar makaradan/elden yumuşak iner)
-		const float U = static_cast<float>(p) / static_cast<float>(NumPts - 1);
-		if (p > 0 && p < NumPts - 1)
+	// Ara noktaları zemine oturt; uçlar makaradan ve elden yumuşak iner
+	float WalkedLen = 0.0f;
+	for (int32 p = 1; p + 1 < SampledPts.Num(); ++p)
+	{
+		WalkedLen += FVector::Dist2D(SampledPts[p - 1], SampledPts[p]);
+		FVector& Pt = SampledPts[p];
+		FHitResult GroundHit;
+		if (GetWorld()->LineTraceSingleByChannel(GroundHit, Pt + FVector(0.0f, 0.0f, 12.0f), Pt - FVector(0.0f, 0.0f, 260.0f), ECC_WorldStatic, WallQuery))
 		{
-			FHitResult GroundHit;
-			const FVector GStart = Pt + FVector(0.0f, 0.0f, 95.0f);
-			const FVector GEnd = Pt - FVector(0.0f, 0.0f, 260.0f);
-			if (GetWorld()->LineTraceSingleByChannel(GroundHit, GStart, GEnd, ECC_WorldStatic, WallQuery))
-			{
-				const float FloorZ = GroundHit.ImpactPoint.Z + 4.8f;
-				// Makaradan ve elden yumuşak iniş/çıkış eğrisi
-				const float EndBlend = FMath::Clamp(FMath::Min(U, 1.0f - U) * 4.5f, 0.0f, 1.0f);
-				Pt.Z = FMath::Lerp(Pt.Z, FloorZ, EndBlend);
-			}
+			const float DistToEnd = FMath::Min(WalkedLen, FMath::Max(0.0f, TotalPathLen - WalkedLen));
+			const float EndBlend = FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp(DistToEnd / 130.0f, 0.0f, 1.0f));
+			Pt.Z = FMath::Lerp(Pt.Z, GroundHit.ImpactPoint.Z + 4.8f, EndBlend);
 		}
-
-		SampledPts.Add(Pt);
 	}
 
 	// 5. Basınç Şişmesi (Swell) & Islaklık + 3D SplineMesh Segmentlerini Güncelle
@@ -2500,8 +3041,10 @@ void AFirefighterCharacter::UpdatePhysicalFireHose(float DeltaTime)
 			continue;
 		}
 
-		const FVector Tan0 = (i > 0) ? ((P1 - SampledPts[i - 1]) * 0.5f) : SegVec;
-		const FVector Tan1 = (i + 2 < SampledPts.Num()) ? ((SampledPts[i + 2] - P0) * 0.5f) : SegVec;
+		// Teğet boyu parça boyunu aşmaz: köşede dışarı taşıp duvara girmez
+		const float SegLen = SegVec.Size();
+		const FVector Tan0 = (i > 0) ? ((P1 - SampledPts[i - 1]) * 0.5f).GetClampedToMaxSize(SegLen) : SegVec;
+		const FVector Tan1 = (i + 2 < SampledPts.Num()) ? ((SampledPts[i + 2] - P0) * 0.5f).GetClampedToMaxSize(SegLen) : SegVec;
 
 		Seg->SetWorldLocation(FVector::ZeroVector);
 		Seg->SetWorldRotation(FRotator::ZeroRotator);

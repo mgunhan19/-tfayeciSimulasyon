@@ -200,6 +200,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
 	class USceneComponent* HeliRoot = nullptr;
 
+	/** Gerçekçi helikopter (AW101, rotor animasyonlu). Paket yoksa aşağıdaki basit parçalar kullanılır. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
+	class USkeletalMeshComponent* HeliRealMesh = nullptr;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wildfire|Helicopter")
 	UStaticMeshComponent* HeliFuselage = nullptr;
 
@@ -245,6 +249,7 @@ private:
 
 	// 3D Helikopter uçuş geçiş durumu
 	bool bHeliPassActive = false;
+	TWeakObjectPtr<class UAudioComponent> HeliAudio;
 	bool bHeliDroppedWater = false;
 	float HeliPassAlpha = 0.0f;
 	FVector HeliStartLoc = FVector::ZeroVector;

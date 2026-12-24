@@ -47,7 +47,6 @@ private:
 
 	void DrawScenarioSelectionMenu(AFireMissionManager* MissionManager);
 	void DrawIntroCinematicOverlay(AFireMissionManager* MissionManager);
-	void DrawCenteredVictoryScreen(AFireMissionManager* MissionManager);
 
 	EMainMenuTab ActiveMenuTab = EMainMenuTab::Home;
 	int32 MenuSelectedIndex = 0;
@@ -58,7 +57,6 @@ private:
 	FString LoadingTipText;
 	UPROPERTY()
 	TObjectPtr<class UScenarioDataAsset> PendingLaunchScenario = nullptr;
-	void DrawCenteredDefeatScreen(AFireMissionManager* MissionManager);
 
 	// Oyun içi ekran (FireSimulationHUD_InGame.cpp)
 	void DrawGameplayHUD(AFireMissionManager* Manager, class AFireTruckVehicle* Truck);
@@ -66,6 +64,8 @@ private:
 	void DrawTopMessages(AFireMissionManager* Manager, class AFirefighterCharacter* Firefighter);
 	void DrawObjectiveMarker(AFireMissionManager* Manager);
 	void DrawWindIndicator();
+	void DrawMissionEndScreen(AFireMissionManager* Manager, bool bVictory);
+	void GoToMainMenu();
 	FString GetNearbyInteractionText(AFireMissionManager* Manager, class AFirefighterCharacter* Firefighter) const;
 
 	// Ortak çizim yardımcıları: hepsi Roboto ve ekran ölçeği kullanır

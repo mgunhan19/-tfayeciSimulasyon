@@ -85,14 +85,35 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Civilian|Components")
 	UAudioComponent* VoiceAudio;
 
+	/** Karnını tutarak yaralı yürüyüş (kendi başına kaçarken) */
 	UPROPERTY(Transient)
-	UAnimSequence* WalkAnim = nullptr;
+	UAnimSequence* InjuredWalkAnim = nullptr;
+
+	/** Sendeleyen, yarı bilinçsiz yürüyüş ve duruş (itfaiyecinin desteğiyle) */
+	UPROPERTY(Transient)
+	UAnimSequence* DazedWalkAnim = nullptr;
 
 	UPROPERTY(Transient)
-	UAnimSequence* IdleAnim = nullptr;
+	UAnimSequence* DazedIdleAnim = nullptr;
+
+	/** Ayaktan diz çöküp yavaşça yere uzanma */
+	UPROPERTY(Transient)
+	UAnimSequence* LieDownAnim = nullptr;
+
+	/** Yerden doğrulup ayağa kalkma */
+	UPROPERTY(Transient)
+	UAnimSequence* GetUpAnim = nullptr;
+
+	/** Sedyeye uzanma: yataktan kalkma animasyonu geriye doğru oynatılır */
+	UPROPERTY(Transient)
+	UAnimSequence* BedGetUpAnim = nullptr;
 
 	UPROPERTY(Transient)
-	UAnimSequence* InjuredLyingAnim = nullptr;
+	UAnimSequence* BedSleepAnim = nullptr;
+
+	/** Araç koltuğunda direksiyona yığılmış baygın oturuş */
+	UPROPERTY(Transient)
+	UAnimSequence* CarSeatAnim = nullptr;
 
 	bool bIsCurrentlyWalking = false;
 
@@ -172,6 +193,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Civilian|Actions")
 	void StopAssisting();
 
+	/** Kazazedeyi araç koltuğuna oturt. Kapı kesilene kadar içeride kalır; çıkarılınca ExitGround noktasına alınır */
+	void SetSeatedInVehicle(const FVector& SeatFloor, float SeatYaw, const FVector& ExitGround, float ExitYaw);
+
+	/** Hâlâ araç koltuğunda mı? */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Civilian|Status")
+	bool bTrappedInVehicle = false;
+
+	/** Yere yatırma sürüyor mu? (Bu sırada yeniden kaldırılamaz) */
+	bool IsBeingLaidDown() const { return Motion == EVictimMotion::LayingDown || Motion == EVictimMotion::WalkingToStretcher || Motion == EVictimMotion::LyingOnStretcher; }
+
 	/** Güvenli alana ulaşıldığında tahliyeyi tamamla */
 	UFUNCTION(BlueprintCallable, Category = "Civilian|Actions")
 	void CompleteRescue(FVector SafeLocation);
@@ -193,6 +224,49 @@ public:
 	int32 GetRescueScoreValue() const;
 
 private:
+	/** Gerçekçi sivil modeli kullanılıyor mu? (Kıyafet boyama adımı atlanır) */
+	bool bUsingRealHuman = false;
+
+	/** Kaldırma / taşıma / yatırma aşaması */
+	enum class EVictimMotion : uint8 { None, Lifting, Carried, LayingDown, WalkingToStretcher, LyingOnStretcher };
+	EVictimMotion Motion = EVictimMotion::None;
+	float MotionElapsed = 0.0f;
+	float MotionDuration = 0.0f;
+
+	/** Kazazede şu an yerde yatıyor mu / diz çökmüş mü? */
+	bool bLyingOnGround = false;
+	bool bKneeling = false;
+	float KneelBreathPhase = 0.0f;
+
+	/** Araçtan çıkarma: koltuktan kapı dışına kayma */
+	bool bExtractingFromVehicle = false;
+	FVector ExtractStart = FVector::ZeroVector;
+	FVector VehicleExitGround = FVector::ZeroVector;
+	float VehicleExitYaw = 0.0f;
+
+	/** Sedyenin yanındaki durma noktası (aktör merkezi) ve yönü */
+	FVector StretcherStandLocation = FVector::ZeroVector;
+	float StretcherStandYaw = 0.0f;
+	bool TryWalkToStretcher(const FVector& SafeLocation);
+	void UpdateStretcher(float DeltaTime);
+
+	/** Ambulansta yere yatırma bitince görev yöneticisine haber verilir */
+	bool bRescueBroadcastPending = false;
+
+	void PlayPose(UAnimSequence* Sequence, float StartTime, bool bLoop, float Rate, float BlendTime);
+	void PlayKneelingPose(float BlendTime);
+	void BeginLayingDown(AFirefighterCharacter* Helper);
+	void UpdateMotion(float DeltaTime);
+	void UpdateCarried(float DeltaTime);
+	float FindClearYaw(float PreferredYaw) const;
+
+	/** İki nokta arasında kazazedenin gövdesini durduracak duvar veya engel yok mu? */
+	bool IsBodyPathClear(const FVector& From, const FVector& To) const;
+	/** Taşıyan itfaiyecinin geçtiği noktalar: kazazede köşelerde duvarı kesmez, bu yolu izler */
+	TArray<FVector> CarryTrail;
+	float CarryBlockedTime = 0.0f;
+	bool FindGround(const FVector& Around, FVector& OutGround) const;
+
 	FVector EscapeTargetLocation = FVector::ZeroVector;
 	bool bHasEscapeTarget = false;
 	float VocalCallTimer = 3.0f;

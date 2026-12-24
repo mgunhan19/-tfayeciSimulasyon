@@ -121,7 +121,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|VFX")
 	UNiagaraSystem* SparksNiagaraAsset = nullptr;
 
-	/** Tavanda biriken duman Niagara sistemi (Boş bırakılırsa /Game/FireSimulation/VFX/NS_Fire_CeilingSmoke otomatik yüklenir) */
+	/** Duman Niagara sistemi (Boş bırakılırsa /Game/FireSimulation/VFX/DumanYanik/NS_Duman otomatik yüklenir) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|VFX")
 	UNiagaraSystem* SmokeNiagaraAsset = nullptr;
 
@@ -244,11 +244,16 @@ public:
 	float LightFlickerAmplitude = 0.22f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Lighting & Audio", meta = (ClampMin = "400.0", ClampMax = "5000.0"))
-	float AudioHearingRadius = 2200.0f;
+	float AudioHearingRadius = 2000.0f;
+
+	// Yakındaki ateş sayısına göre ses payı
+	float CrowdVolume = 1.0f;
+	float FlameSizeVariation = 1.0f;
+	float CrowdTimer = 0.0f;
 
 	/** Katman 1 (Uğultu) ses seviyesi çarpanı */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Lighting & Audio", meta = (ClampMin = "0.0", ClampMax = "2.0"))
-	float RumbleLayerVolume = 0.85f;
+	float RumbleLayerVolume = 0.6f;
 
 	/** Katman 2 (Çıtırtı) ses seviyesi çarpanı */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fire|Lighting & Audio", meta = (ClampMin = "0.0", ClampMax = "2.0"))
@@ -405,10 +410,18 @@ private:
 	float PitchSeedOffset = 0.0f;
 	float WrongAgentFeedbackCooldown = 0.0f;
 	float SteamActiveTimer = 0.0f;
+	/** Yanık izinin büyüklüğü (0-1), hiç küçülmez */
+	float ScorchAmount = 0.0f;
+	/** Yangının üstünde gerçekten bir tavan bulundu mu? */
+	bool bHasCeiling = false;
+	bool bSearchedWind = false;
+	TWeakObjectPtr<class AWildfireWindController> WindController;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ScorchDecalDynMat = nullptr;
 
+	/** Dumanın miktarı, rengi, rüzgârla yönü */
+	void UpdateSmoke(float DeltaTime, float DistToPlayer);
 	void UpdateScorchAndSmolder(float DeltaTime, float DistToPlayer);
 	void TriggerSteamBurst(float Strength = 1.0f);
 

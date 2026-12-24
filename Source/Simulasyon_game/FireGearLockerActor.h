@@ -94,5 +94,9 @@ private:
 	TObjectPtr<AFirefighterCharacter> DressingPlayer = nullptr;
 
 	float DressingElapsed = 0.0f;
+	float DressingDuration = 8.0f;
 	int32 AppliedStage = 0;
+	/** Sırayla çalınan giyinme seslerinden kaçı çalındı */
+	int32 PlayedSoundCues = 0;
+	bool bUsingRealHelmet = false;
 };

@@ -109,15 +109,9 @@ void AGasValveActor::Tick(float DeltaTime)
 
 			if (!bIsGasCut)
 			{
-				DrawDebugString(GetWorld(), TextLoc,
-					FString::Printf(TEXT("🎛️ Gaz Vanası Açık [E: Kapat] | Risk: %%%.0f"), GasLeakPercent),
-					nullptr, GasLeakPercent > 65.0f ? FColor::Red : FColor(255, 130, 20), 0.05f, false, 0.75f);
 			}
 			else
 			{
-				DrawDebugString(GetWorld(), TextLoc,
-					TEXT("✅ Gaz Kapatıldı"),
-					nullptr, FColor(50, 255, 120), 0.05f, false, 0.75f);
 			}
 		}
 	}

@@ -74,21 +74,12 @@ void AEmergencyMedKitActor::Tick(float DeltaTime)
 
 			if (KitState == EMedKitState::OnGround)
 			{
-				DrawDebugString(GetWorld(), TextLoc,
-					TEXT("📦 İlk Yardım Çantası [E: Al]"),
-					nullptr, FColor(0, 220, 255), 0.05f, false, 0.75f);
 			}
 			else if (KitState == EMedKitState::Carried)
 			{
-				DrawDebugString(GetWorld(), TextLoc,
-					TEXT("🏃 Ambulansa Taşı [E: Bırak]"),
-					nullptr, FColor(255, 220, 0), 0.05f, false, 0.75f);
 			}
 			else if (KitState == EMedKitState::Delivered)
 			{
-				DrawDebugString(GetWorld(), TextLoc,
-					TEXT("✅ Ambulansa Teslim Edildi"),
-					nullptr, FColor(50, 255, 120), 0.05f, false, 0.75f);
 			}
 		}
 	}

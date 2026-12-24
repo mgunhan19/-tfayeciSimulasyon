@@ -113,15 +113,9 @@ void AElectricPanelActor::Tick(float DeltaTime)
 
 			if (!bIsPowerCut)
 			{
-				DrawDebugString(GetWorld(), TextLoc,
-					FString::Printf(TEXT("⚡ Şalter Açık [E: Kes] | Ark Riski: %%%.0f"), OverloadPercent),
-					nullptr, OverloadPercent > 65.0f ? FColor::Red : FColor(255, 215, 0), 0.05f, false, 0.75f);
 			}
 			else
 			{
-				DrawDebugString(GetWorld(), TextLoc,
-					TEXT("✅ Elektrik Kesildi"),
-					nullptr, FColor(50, 255, 120), 0.05f, false, 0.75f);
 			}
 		}
 	}

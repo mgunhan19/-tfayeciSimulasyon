@@ -94,13 +94,7 @@ void AScenarioIntroDirector::StartIntro(UScenarioDataAsset* ScenarioData, AFireM
 		}
 	}
 
-	// Sinematik ses atmosferi: uzak itfaiye sireni (hafif) + telsiz anonsu
-	if (SirenAudio && UFireAudioHelper::GetFireTruckSirenSound())
-	{
-		SirenAudio->SetSound(UFireAudioHelper::GetFireTruckSirenSound());
-		SirenAudio->SetVolumeMultiplier(0.28f * UFireAudioHelper::GetEffectiveVolume());
-		SirenAudio->Play();
-	}
+	// Tanıtım sırasında siren çalmaz: araç daha istasyondadır
 }
 
 FVector AScenarioIntroDirector::EvaluateCameraRail(float Alpha) const
@@ -149,13 +143,6 @@ void AScenarioIntroDirector::Tick(float DeltaTime)
 	}
 
 	const float Alpha = FMath::Clamp(ElapsedTime / FMath::Max(1.0f, DurationSeconds), 0.0f, 1.0f);
-
-	// Siren sesini son 2 saniyede yumuşakça azalt
-	if (SirenAudio && SirenAudio->IsPlaying() && Alpha > 0.78f)
-	{
-		const float FadeOut = FMath::Clamp((1.0f - Alpha) / 0.22f, 0.0f, 1.0f);
-		SirenAudio->SetVolumeMultiplier(0.28f * FadeOut * UFireAudioHelper::GetEffectiveVolume());
-	}
 
 	if (!bUsingLevelSequence)
 	{

@@ -183,12 +183,20 @@ public:
 	float EntryExitCooldown = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Status")
-	bool bSirensActive = true;
+	bool bSirensActive = false;
 
 	/** Otomatik oynanış kaydı için otopilot sürüş kontrolü (normal oyunda her zaman false) */
+	UPROPERTY(EditAnywhere, Category = "Vehicle|Test")
 	bool bAutoPilotDriving = false;
+	UPROPERTY(EditAnywhere, Category = "Vehicle|Test")
 	float AutoThrottle = 0.0f;
+	UPROPERTY(EditAnywhere, Category = "Vehicle|Test")
 	float AutoSteering = 0.0f;
+
+	/** Garajdayken takip kamerasını tavanın altında ve arka duvarın önünde tut */
+	void UpdateGarageCamera(float DeltaTime);
+	float OpenRoadCameraHeight = 0.0f;
+	float OpenRoadCameraArm = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle|Status")
 	AFirefighterCharacter* CurrentDriver = nullptr;
@@ -221,9 +229,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vehicle|Actions")
 	void DeployHose(AFirefighterCharacter* Firefighter);
 
-	UFUNCTION(BlueprintCallable, Category = "Vehicle|Audio")
-	void UpdateProximitySounds(float ProximityFactor);
-
 	/** Gercekci_itfaye aracının tüm 22 materyal slotunu gerçekçi PBR renk/parlaklık/emissive ile düzelt */
 	UFUNCTION(BlueprintCallable, Category = "Vehicle|Visuals")
 	void ApplyRealisticTruckMaterials();
@@ -237,6 +242,14 @@ private:
 	float ThrottleInput = 0.0f;
 	float SteeringInput = 0.0f;
 	float SirenFlashTimer = 0.0f;
+
+	/** Siren sesi yumuşakça açılıp kapanır (0 - SirenMaxVolume) */
+	float SirenGain = 0.0f;
+	/** Araç istasyondan uzaklaşınca siren bir kez kendiliğinden açılır; oyuncu [H] ile her an değiştirir */
+	bool bSirenAutoStartPending = false;
+	bool bSirenManual = false;
+	FVector DriveStartLocation = FVector::ZeroVector;
+	void UpdateSirenSound(float DeltaTime);
 	float CalculatedBoxZ = 120.0f;
 	float CurrentChassisPitch = 0.0f;
 	float CurrentChassisRoll = 0.0f;

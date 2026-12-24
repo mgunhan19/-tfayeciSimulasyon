@@ -8,6 +8,7 @@
 #include "FireGearLockerActor.h"
 #include "FireMissionManager.h"
 #include "EngineUtils.h"
+#include "Engine/StaticMeshActor.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
@@ -235,9 +236,8 @@ void AFireTruckVehicle::BeginPlay()
 			const float HalfLength = FMath::Clamp(ModelLen * 0.90f, 260.0f, 410.0f);
 			const float HalfWidth = FMath::Clamp(ModelWid * 0.88f, 105.0f, 145.0f);
 
-			// Aracın yönünü daima garaj kapısından dışarıya (hedef apartmana doğru: +X) hizala
-			const FVector DirToHouse = (TargetHouseLocation - ModelOrigin).GetSafeNormal2D();
-			const FRotator VehicleAlignedRot = DirToHouse.Rotation();
+			// Araç haritadaki yönünde durur, garaj kapısından düz çıkar (olay yerine çapraz bakınca kapı kasasına takılıyordu)
+			const FRotator VehicleAlignedRot(0.0f, GetActorRotation().Yaw, 0.0f);
 
 			BoxCollision->SetBoxExtent(FVector(HalfLength, HalfWidth, CalculatedBoxZ));
 			BoxCollision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);    // Karakter gövdeden/tekerlekten geçemesin
@@ -485,7 +485,7 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 		if (bIsDriven)
 		{
 			const float SpeedRatio = FMath::Clamp(GetSpeedKmH() / 60.0f, 0.0f, 1.0f);
-			EngineAudio->SetVolumeMultiplier(FMath::Lerp(0.38f, 0.72f, SpeedRatio) * UFireAudioHelper::GetEffectiveVolume());
+			EngineAudio->SetVolumeMultiplier(FMath::Lerp(0.28f, 0.50f, SpeedRatio) * UFireAudioHelper::GetEffectiveVolume());
 			EngineAudio->SetPitchMultiplier(FMath::Lerp(0.85f, 1.55f, SpeedRatio));
 			if (!EngineAudio->IsPlaying())
 			{
@@ -497,6 +497,9 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 			EngineAudio->Stop();
 		}
 	}
+
+	// 1c. Siren sesi
+	UpdateSirenSound(DeltaTime);
 
 	// 2. Sürüş Fizik ve Hareketi
 	if (bIsDriven)
@@ -534,10 +537,10 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 				ToggleCameraView();
 			}
 
-			// Araçtan İnme: E, Q veya F tuşları (Bekleme süresi bittiğinde)
+			// Araçtan İnme: V tuşu (Bekleme süresi bittiğinde)
 			if (EntryExitCooldown <= 0.0f)
 			{
-				if (PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::Q) || PC->WasInputKeyJustPressed(EKeys::F))
+				if (PC->WasInputKeyJustPressed(EKeys::V))
 				{
 					ExitVehicle();
 					return;
@@ -658,15 +661,8 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 
 		// Süspansiyon ağırlık transferi (burun dalma / viraj yatması), fren & sinyal lambaları ve dizel egzoz
 		UpdateSuspensionAndLights(DeltaTime, GroundSlopePitch, GroundSlopeRoll);
+		UpdateGarageCamera(DeltaTime);
 
-		// 3. Eve Yakınlık ve Ses Geçişi Kontrolü:
-		const float DistToHouse = FVector::Dist2D(GetActorLocation(), TargetHouseLocation);
-		float ProximityFactor = 0.0f;
-		if (DistToHouse < 2500.0f)
-		{
-			ProximityFactor = FMath::Clamp((2500.0f - DistToHouse) / 1700.0f, 0.0f, 1.0f);
-		}
-		UpdateProximitySounds(ProximityFactor);
 	}
 	else
 	{
@@ -676,6 +672,54 @@ void AFireTruckVehicle::Tick(float DeltaTime)
 
 	// Sokak Hidrantı 3D Besleme Hortumu & Sürekli Su İkmali (Park halinde bağlıyken çalışır!)
 	UpdateHydrantSupplyLine(DeltaTime);
+}
+
+void AFireTruckVehicle::UpdateGarageCamera(float DeltaTime)
+{
+	if (!CameraBoom || !GetWorld())
+	{
+		return;
+	}
+	if (OpenRoadCameraArm <= 0.0f)
+	{
+		OpenRoadCameraArm = CameraBoom->TargetArmLength;
+		OpenRoadCameraHeight = CameraBoom->GetRelativeLocation().Z;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TruckGarageCamera), false, this);
+	if (AttachedUserTruck)
+	{
+		Params.AddIgnoredActor(AttachedUserTruck);
+	}
+	if (CurrentDriver)
+	{
+		Params.AddIgnoredActor(CurrentDriver);
+	}
+
+	float Height = OpenRoadCameraHeight;
+	float Arm = OpenRoadCameraArm;
+	float Pitch = -12.0f;
+	const FVector Base = GetActorLocation() - GetActorForwardVector() * 150.0f;
+	FHitResult Roof;
+	if (GetWorld()->SweepSingleByChannel(Roof, Base + FVector(0.0f, 0.0f, 60.0f), Base + FVector(0.0f, 0.0f, 900.0f), FQuat::Identity,
+		ECC_WorldStatic, FCollisionShape::MakeSphere(60.0f), Params) && Roof.GetActor() && Roof.GetActor()->IsA<AStaticMeshActor>())
+	{
+		Height = FMath::Min(Height, FMath::Max(120.0f, Roof.ImpactPoint.Z - GetActorLocation().Z - 70.0f));
+		Pitch = 0.0f;
+		const FVector Eye = GetActorLocation() + FVector(0.0f, 0.0f, Height);
+		FHitResult Wall;
+		if (GetWorld()->LineTraceSingleByChannel(Wall, Eye, Eye - GetActorForwardVector() * (Arm + 100.0f), ECC_WorldStatic, Params))
+		{
+			Arm = FMath::Clamp(static_cast<float>(Wall.Distance) - 120.0f, 350.0f, Arm);
+		}
+	}
+
+	FVector Rel = CameraBoom->GetRelativeLocation();
+	Rel.Z = FMath::FInterpTo(Rel.Z, Height, DeltaTime, 3.0f);
+	CameraBoom->SetRelativeLocation(Rel);
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, Arm, DeltaTime, 3.0f);
+	const FRotator Rot = CameraBoom->GetRelativeRotation();
+	CameraBoom->SetRelativeRotation(FRotator(FMath::FInterpTo(Rot.Pitch, Pitch, DeltaTime, 3.0f), Rot.Yaw, Rot.Roll));
 }
 
 void AFireTruckVehicle::EnterVehicle(AFirefighterCharacter* Driver)
@@ -735,28 +779,14 @@ void AFireTruckVehicle::EnterVehicle(AFirefighterCharacter* Driver)
 		PC->Possess(this);
 	}
 
-	// 1. Sadece itfaiye sesi çalsın
-	bSirensActive = true;
-	if (SirenAudio)
-	{
-		if (!SirenAudio->Sound)
-		{
-			SirenAudio->SetSound(UFireAudioHelper::GetFireTruckSirenSound());
-		}
-		SirenAudio->SetVolumeMultiplier(1.0f * UFireAudioHelper::GetEffectiveVolume());
-		if (!SirenAudio->IsPlaying())
-		{
-			SirenAudio->Play();
-		}
-	}
-
-	// 2. Diğer tüm sesleri sustur (eve yaklaşana kadar sadece itfaiye sesi duyulsun)
-	UpdateProximitySounds(0.0f);
+	// Siren binince değil, araç istasyondan çıkıp yola koyulunca açılır
+	bSirenAutoStartPending = !bSirenManual && !bSirensActive;
+	DriveStartLocation = GetActorLocation();
 
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(40, 6.0f, FColor::Emerald,
-			TEXT("🚒 [İTFAİYE ARACINA BİNİLDİ] W: İleri | S: Fren/Geri | A: Sola Dön | D: Sağa Dön | C: Kamera | E: İn"));
+			TEXT("🚒 [İTFAİYE ARACINA BİNİLDİ] W: İleri | S: Fren/Geri | A: Sola Dön | D: Sağa Dön | C: Kamera | V: İn"));
 	}
 
 	OnDriverEntered.Broadcast(Driver);
@@ -834,9 +864,6 @@ void AFireTruckVehicle::ExitVehicle()
 	CurrentSpeed = 0.0f;
 	CurrentDriver = nullptr;
 
-	// Araçtan inildiğinde diğer sesleri normale döndür
-	UpdateProximitySounds(1.0f);
-
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(41, 6.0f, FColor::Cyan,
@@ -846,62 +873,54 @@ void AFireTruckVehicle::ExitVehicle()
 	OnDriverExited.Broadcast(ExitingDriver);
 }
 
-void AFireTruckVehicle::UpdateProximitySounds(float ProximityFactor)
+void AFireTruckVehicle::UpdateSirenSound(float DeltaTime)
 {
-	const float Master = UFireAudioHelper::GetEffectiveVolume();
+	constexpr float SirenMaxVolume = 0.42f;
 
-	// 1. Sahnedeki tüm AFireActor yangın seslerini ayarla
-	for (TActorIterator<AFireActor> FireIt(GetWorld()); FireIt; ++FireIt)
+	if (bIsDriven && bSirenAutoStartPending
+		&& FVector::Dist2D(GetActorLocation(), DriveStartLocation) > 1500.0f && GetSpeedKmH() > 12.0f)
 	{
-		if (FireIt->FireAudio)
-		{
-			FireIt->FireAudio->SetVolumeMultiplier(ProximityFactor * Master);
-		}
-		if (FireIt->SizzleAudio)
-		{
-			FireIt->SizzleAudio->SetVolumeMultiplier(ProximityFactor * Master);
-		}
+		bSirenAutoStartPending = false;
+		bSirensActive = true;
 	}
 
-	// 2. Sahnedeki diğer tüm ses bileşenlerini ayarla (kendi SirenAudio'muz hariç)
-	for (TActorIterator<AActor> ActIt(GetWorld()); ActIt; ++ActIt)
+	// Ses yalnızca sürüşte çalar; olay yerine yaklaşınca kısılıp susar, ışıklar yanmaya devam eder
+	float TargetGain = 0.0f;
+	if (bIsDriven && bSirensActive)
 	{
-		AActor* Act = *ActIt;
-		if (Act == this) continue;
+		const float DistToIncident = FVector::Dist2D(GetActorLocation(), TargetHouseLocation);
+		const float Approach = bSirenManual ? 1.0f : FMath::Clamp((DistToIncident - 1800.0f) / 2600.0f, 0.0f, 1.0f);
+		TargetGain = SirenMaxVolume * Approach;
+	}
+	SirenGain = FMath::FInterpTo(SirenGain, TargetGain, DeltaTime, 1.8f);
 
-		TArray<UAudioComponent*> AudioComps;
-		Act->GetComponents<UAudioComponent>(AudioComps);
-		for (UAudioComponent* Comp : AudioComps)
+	if (!SirenAudio)
+	{
+		return;
+	}
+	if (SirenGain > 0.01f)
+	{
+		if (!SirenAudio->Sound)
 		{
-			if (Comp && Comp != SirenAudio)
-			{
-				Comp->SetVolumeMultiplier(ProximityFactor * Master);
-			}
+			SirenAudio->SetSound(UFireAudioHelper::GetFireTruckSirenSound());
 		}
+		SirenAudio->SetVolumeMultiplier(SirenGain * UFireAudioHelper::GetEffectiveVolume());
+		if (!SirenAudio->IsPlaying())
+		{
+			SirenAudio->Play();
+		}
+	}
+	else if (SirenAudio->IsPlaying())
+	{
+		SirenAudio->Stop();
 	}
 }
 
 void AFireTruckVehicle::ToggleSirens()
 {
 	bSirensActive = !bSirensActive;
-
-	if (SirenAudio)
-	{
-		if (bSirensActive)
-		{
-			SirenAudio->Play();
-		}
-		else
-		{
-			SirenAudio->Stop();
-		}
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(42, 2.5f, bSirensActive ? FColor::Cyan : FColor::Yellow,
-			bSirensActive ? TEXT("🚨 [SİRENLER AÇILDI]") : TEXT("🔇 [SİRENLER SUSTURULDU]"));
-	}
+	bSirenManual = true;
+	bSirenAutoStartPending = false;
 }
 
 void AFireTruckVehicle::DeployHose(AFirefighterCharacter* Firefighter)

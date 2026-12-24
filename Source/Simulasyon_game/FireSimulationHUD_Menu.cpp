@@ -244,7 +244,7 @@ void AFireSimulationHUD::DrawScenarioSelectionMenu(AFireMissionManager* Manager)
 			}
 			FCanvasTextItem SHdr(FVector2D(RightX + 24.0f, ContentY + 20.0f), FText::FromString(TEXT("OPERASYON ADIMLARI")), MedFont, FLinearColor(0.35f, 0.95f, 1.0f));
 			Canvas->DrawItem(SHdr);
-			FCanvasTextItem S1(FVector2D(RightX + 84.0f, ContentY + CardH * 0.24f), FText::FromString(TEXT("1. Olay Yerine Intikal\n[E] Araca bin, yesil oklari izle")), SmallFont, FLinearColor::White);
+			FCanvasTextItem S1(FVector2D(RightX + 84.0f, ContentY + CardH * 0.24f), FText::FromString(TEXT("1. Olay Yerine Intikal\n[V] Araca bin, yolu izle")), SmallFont, FLinearColor::White);
 			Canvas->DrawItem(S1);
 			FCanvasTextItem S2(FVector2D(RightX + 84.0f, ContentY + CardH * 0.48f), FText::FromString(TEXT("2. Hortum & Merdiven\n[R] Cek/Birak/Al  |  [K] Merdiven")), SmallFont, FLinearColor::White);
 			Canvas->DrawItem(S2);

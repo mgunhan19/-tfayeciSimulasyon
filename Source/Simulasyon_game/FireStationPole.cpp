@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireStationPole.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
@@ -92,7 +93,7 @@ void AFireStationPole::ActivateAlarm(bool bPlaySound)
 		bAlarmActive = true;
 		if (bPlaySound && GetWorld())
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetStationAlarmSound(), GetActorLocation() + FVector(0.0f, 0.0f, TopZ), 1.6f * UFireAudioHelper::GetEffectiveVolume());
+			UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetStationAlarmSound(), GetActorLocation() + FVector(0.0f, 0.0f, TopZ), 0.6f * UFireAudioHelper::GetEffectiveVolume());
 		}
 	}
 }
@@ -247,13 +248,23 @@ void AFireStationPole::StartSlide(AFirefighterCharacter* Firefighter)
 
 	if (APlayerController* PC = Cast<APlayerController>(SlidingCharacter->GetController()))
 	{
-		SavedControlRotation = PC->GetControlRotation();
+		// Kamera karakterin arkasında, kat boşluğunun içinde iner
+		SavedControlRotation = FRotator(-6.0f, 180.0f, 0.0f);
+		PC->SetControlRotation(SavedControlRotation);
 	}
 
 	if (SlidingCharacter->GetCharacterMovement())
 	{
 		SlidingCharacter->GetCharacterMovement()->DisableMovement();
 		SlidingCharacter->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+	}
+
+	if (USpringArmComponent* Boom = SlidingCharacter->GetCameraBoom())
+	{
+		Boom->TargetArmLength = 210.0f;
+		Boom->SocketOffset = FVector(0.0f, 22.0f, 35.0f);
+		Boom->ProbeSize = 6.0f;
+		Boom->bEnableCameraLag = false;
 	}
 
 	if (SlideAudio)
@@ -285,7 +296,15 @@ void AFireStationPole::EndSlide()
 	{
 		FRotator CleanRot = PC->GetControlRotation();
 		CleanRot.Roll = 0.0f;
+		CleanRot.Yaw = 0.0f;
 		PC->SetControlRotation(CleanRot);
+	}
+	if (USpringArmComponent* Boom = SlidingCharacter->GetCameraBoom())
+	{
+		Boom->TargetArmLength = 260.0f;
+		Boom->SocketOffset = FVector(0.0f, 45.0f, 45.0f);
+		Boom->ProbeSize = 12.0f;
+		Boom->bEnableCameraLag = true;
 	}
 
 	// Garajda itfaiye aracının yanındaki temiz alana indir (ayaklar tam zemine basar, araca dönük!)

@@ -96,5 +96,117 @@ Başlangıçta açılan **Operasyon Senaryosu Seçim Menüsü** (`AFireSimulatio
 | Varlık Adı | Dosya Yolu | Kaynak | Lisans | Bağlantı / Not |
 |---|---|---|---|---|
 | Fire Truck | `Content/Fab/Fire_Truck/` | CoDeXiTo (Fab) | CC BY | https://www.fab.com/listings/7e74d154-320d-4963-b39a-9b02bc15b7fb Yazar adı oyunda veya jenerikte belirtilmelidir |
-| UI SFX Free Pack | `Content/UI_SFX_Free_Pack/` | Skril Studio (Fab) | Lisans türü Fab sayfasında | https://www.fab.com/listings/a6ca37d8-2df5-42ac-905f-377e387b74ef |
+| UI SFX Free Pack | Paket 2026-12-24 tarihinde silindi. Ondan türetilen sesler `Content/FireSimulation/UI/Menu/Sesler/` içinde | Skril Studio (Fab) | Lisans türü Fab sayfasında | https://www.fab.com/listings/a6ca37d8-2df5-42ac-905f-377e387b74ef |
 | 5 FREE FPS Menu Music Themes | `Content/FPS_Menu_Music_Vol_1/` | juanjo_sound (Fab) | Lisans türü Fab sayfasında | https://www.fab.com/listings/9ddd6c52-b3f0-4351-8659-4f39f4c054bc Yazar adının belirtilmesini istiyor |
+
+## Senaryo Modelleri (Fab, 2026-12-23)
+
+Kişisel lisansla ücretsiz indirildi. CC BY olanlarda yazar adı oyunda veya jenerikte belirtilmelidir.
+
+| Varlık Adı | Dosya Yolu | Yazar | Lisans | Bağlantı |
+|---|---|---|---|---|
+| Animal Variety Pack | `Content/AnimalVarietyPack/` | PROTOFACTOR INC | Fab Standard | https://www.fab.com/listings/2dd7964c-a601-4264-a53d-465dcae1644c |
+| Vehicle Variety Pack | `Content/VehicleVarietyPack/` | Switchboard Studios | Fab Standard | https://www.fab.com/listings/dc1ada50-2523-44b1-b0e2-a72d14076fb4 |
+| Modern Camping Tent | `Content/modern_camping_tent/` | Guy in a Poncho | Fab Standard | https://www.fab.com/listings/4c8f679e-7900-44d3-aa6e-73f370838052 |
+| Modular Courtyard 1.0 | `Content/ModularCourtyard/` (`StarterContent` ile) | Dan4eZ | Fab Standard | https://www.fab.com/listings/ecd3dc8a-5888-4421-91b5-a18390ed4828 |
+| Modular Old Power Plant | `Content/AbandonedPowerPlant/` | Nimikko | Fab Standard, yalnızca Personal sürümü ücretsiz | https://www.fab.com/listings/006c8ac4-81fa-4835-819c-b080f37e14ef |
+| temperate Vegetation: Ground Foliage | `Content/PN_GroundFoliage/` | Project Nature | Fab Standard | https://www.fab.com/listings/4c5226fa-0dd0-4ab1-b49a-523b72ef4107 |
+| Survival Character | `Content/Survival_Character/` | Arberry | Fab Standard | https://www.fab.com/listings/11d20d01-b764-4936-8163-cb20d05c369e |
+| Modern Female Character | `Content/civilian_girl/` | Alpen wolf | Fab Standard | https://www.fab.com/listings/468f4d31-a500-430d-b832-736cc9896aa2 |
+| AgustaWestland AW101 Animated | `Content/Fab/AgustaWestland_AW101_Animated/` | Max3d | Fab Standard | https://www.fab.com/listings/d3e0cd27-0115-4b16-8b13-bf56ce05292a |
+| Cat long haired | `Content/Fab/Cat_long_haired/` | Sean4297 | CC BY | https://www.fab.com/listings/b3513111-6dc1-4345-9706-201c8f37b832 |
+| Firefighter Helmet | `Content/Fab/Firefighter_Helmet/` | Gabriel Farias | CC BY | https://www.fab.com/listings/043508a3-ce36-4d29-a9a5-10522b95bbee |
+| Huge Nordic Coastal Cliff, Forest Rocky Ground | `Content/Fab/Megascans/` | Quixel Megascans | Fab Standard | https://www.fab.com/listings/b8f36286-30a9-4ed9-a770-bf27023505c1 , https://www.fab.com/listings/976486ee-3be9-4c78-8599-e6a5104423f6 |
+
+## Animasyonlar ve Balta (Fab, 2026-12-23)
+
+Kişisel lisansla ücretsiz indirildi.
+
+| Varlık Adı | Dosya Yolu | Yazar | Lisans | Bağlantı |
+|---|---|---|---|---|
+| MC Sample Animation Pack | `Content/MC_Sample/` | MoCap Central | Fab Standard | https://www.fab.com/listings/fba58a40-dc18-475a-b726-b04345f39697 |
+| Free Interaction Animation | `Content/Free_Interaction_Animation/` | voxel vision | Fab Standard | https://www.fab.com/listings/db51ee37-e209-4834-a7f5-7e71c14011ad |
+| Firefighter wood axe | `Content/Fab/Firefighter_wood_axe/` | Wikiti | Fab Standard, yalnızca Personal sürümü ücretsiz | https://www.fab.com/listings/496376f9-ede5-41ad-8fc1-2d4d5236da97 |
+
+Proje içinde üretilenler: `Content/FireSimulation/Animations/` (Control Rig ile), `Truck_Siren.wav`, `Station_Alarm.wav` ve `Gear_*.wav` (`generate_audio_v2.py` ile).
+
+## Ambulans ve Sedye (Fab, 2026-12-24)
+
+Kişisel lisansla ücretsiz indirildi. CC BY olanda yazar adı oyunda veya jenerikte belirtilmelidir.
+
+| Varlık Adı | Dosya Yolu | Yazar | Lisans | Bağlantı |
+|---|---|---|---|---|
+| Ambulance | `Content/Fab/Ambulance/` | RCC Design | CC BY | https://www.fab.com/listings/bb9192b4-d0de-47ba-820d-e11fdea5ba29 |
+| HOSPITAL BED LOW POLY | `Content/Fab/HOSPITAL_BED_LOW_POLY/` | Oobe-Xr Srl | Fab Standard | https://www.fab.com/listings/833b6c3d-cb22-466a-9324-4ab5c36b0c9a |
+
+112 kaplaması (`T_Ambulans_*`) proje içinde `Tools/ambulans/ambulans_kaplama.py` ile üretildi.
+
+## İtfaiye Merkezi (2026-12-24)
+
+| Varlık Adı | Dosya Yolu | Yazar | Lisans | Bağlantı |
+|---|---|---|---|---|
+| Working Fire Safety Set | `Content/SocketAndPivot/FireSafety/` | Socket and Pivot (Fab) | Fab Standard (ücretsiz) | https://www.fab.com/listings/c9ff3f3d-162b-4990-b9f7-088ec93183e0 |
+
+Bina, dolaplar, ceketler ve garaj donanımı (`Content/FireSimulation/Istasyon/`) proje içinde Blender ile üretildi: `Tools/istasyon/istasyon_modelleri.py`.
+
+## Karakter ve Efektler (2026-12-24)
+
+| Varlık Adı | Dosya Yolu | Yazar | Lisans | Bağlantı |
+|---|---|---|---|---|
+| M5 VFX Vol2. Fire and Flames (Niagara) | `Content/M5VFXVOL2/` | M5VFX | Fab Standard | https://www.fab.com/listings/c5b0270a-a295-4644-a4be-42cb1e56a197 |
+| Realistic Fire & Explosion VFX Vol.1 FREE Starter Pack | `Content/Fire_EXP_Vol01_Free/` | DeepBlues | Fab Standard | https://www.fab.com/listings/2adf4e4e-5f1d-4543-9e8c-192fe3c9a8ed |
+
+Müdahale kıyafeti malzemesi, solunum tüpü, yüz maskesi (`Content/FireSimulation/Karakter/`) ile su ve kıvılcım efektleri (`NS_Su`, `NS_SuSicrama`, `NS_Kivilcim`) proje içinde üretildi. Karakterin gövdesi yukarıdaki Survival Character paketindendir, kaskı Firefighter Helmet paketindendir.
+
+## Ses Kayıtları (freesound.org, 2026-12-24)
+
+Aşağıdaki gerçek kayıtlar kesilip karıştırılarak `Content/FireSimulation/Audio/` içindeki sesler yapıldı (`Tools/sesler/ses_hazirla.py`). Kayıtlar ESC-50 derlemesinden alındı; yalnızca CC0 ve CC BY lisanslı olanlar seçildi. CC BY olanlarda yazar adı belirtilmelidir.
+
+| Kayıt | Yazar | Lisans | Kullanıldığı ses | Bağlantı |
+|---|---|---|---|---|
+| lg fire5.wav | lgarrett | CC-BY | Fire_Crackle | http://www.freesound.org/people/lgarrett/sounds/17150/ |
+| fire.mp3 | markfrancombe | CC-BY | Fire_Crackle | http://www.freesound.org/people/markfrancombe/sounds/17565/ |
+| MABEL 1.aif | Bobby Beck | CC0 | Animal_Deer, Animal_Panic | http://www.freesound.org/people/Bobby%20Beck/sounds/32318/ |
+| fire_medium_loop.wav | PhreaKsAccount | CC-BY | Fire_Loop, Fire_Rumble | http://www.freesound.org/people/PhreaKsAccount/sounds/46272/ |
+| 20080322.wind.light.wav | dobroide | CC-BY | Amb_Gece, Amb_Yol | http://www.freesound.org/people/dobroide/sounds/51035/ |
+| 20080322.wind.medium.wav | dobroide | CC-BY | Amb_Orman | http://www.freesound.org/people/dobroide/sounds/51036/ |
+| door hinge squeak creak o,c.aiff | kyles | CC0 | Structure_Creak | http://www.freesound.org/people/kyles/sounds/51805/ |
+| rain.ogg | thammo | CC0 | Hose_Water_Spray | http://www.freesound.org/people/thammo/sounds/54958/ |
+| dog barking.wav | Tomlija | CC-BY | Animal_Fox | http://www.freesound.org/people/Tomlija/sounds/97392/ |
+| Vent - wind (1).wav | Glaneur de sons | CC-BY | Amb_Fabrika | http://www.freesound.org/people/Glaneur%20de%20sons/sounds/104952/ |
+| Vent - wind (1).wav | Glaneur de sons | CC-BY | Amb_Yol | http://www.freesound.org/people/Glaneur%20de%20sons/sounds/104952/ |
+| samurai_tailpipe.wav | Corsica_S | CC-BY | Amb_Yol | http://www.freesound.org/people/Corsica_S/sounds/106015/ |
+| samurai_tailpipe.wav | Corsica_S | CC-BY | Amb_Yol | http://www.freesound.org/people/Corsica_S/sounds/106015/ |
+| Tent - int - rain on canvas.wav | soundmary | CC0 | Hose_Water_Spray | http://www.freesound.org/people/soundmary/sounds/117625/ |
+| FireBurning_v2.wav | pcaeldries | CC-BY | Fire_Crackle | http://www.freesound.org/people/pcaeldries/sounds/30322/ |
+| Fire In Woodburning Stove.wav | Benboncan | CC-BY | Fire_Crackle | http://www.freesound.org/people/Benboncan/sounds/61311/ |
+| rain_on_greenhouse.mp3 | j1987 | CC0 | Fire_Sizzle | http://www.freesound.org/people/j1987/sounds/73027/ |
+| tos2(16.01.2009).ogg | aneolus | CC0 | Civilian_Cough | http://www.freesound.org/people/aneolus/sounds/87795/ |
+| winter wind 01a.aiff | klangfabrik | CC0 | Amb_Orman | http://www.freesound.org/people/klangfabrik/sounds/117504/ |
+| winter wind 01a.aiff | klangfabrik | CC0 | Amb_Orman | http://www.freesound.org/people/klangfabrik/sounds/117504/ |
+| barrage_of_crickets_chirping.wav | ianjuby | CC0 | Amb_Gece, Amb_Orman | http://www.freesound.org/people/ianjuby/sounds/134802/ |
+| Fire Burning | andydonaldson6 | CC-BY | Fire_Pop | http://www.freesound.org/people/andydonaldson6/sounds/147965/ |
+| helicopter.wav | soundingoffagain | CC0 | Helikopter | http://www.freesound.org/people/soundingoffagain/sounds/150979/ |
+| helicopter.wav | soundingoffagain | CC0 | Helikopter | http://www.freesound.org/people/soundingoffagain/sounds/150979/ |
+| rain recording.mp3 | Keygenerator | CC0 | Fire_Extinguished, Fire_Sizzle | http://www.freesound.org/people/Keygenerator/sounds/157615/ |
+| glass-explosion_01.ogg | C_Rogers | CC0 | Glass_Break | http://www.freesound.org/people/C_Rogers/sounds/203371/ |
+| Sylvia communis (slavka gray). | urupin | CC-BY | Animal_Bird | http://www.freesound.org/people/urupin/sounds/159609/ |
+| Crickets Orchestra.flac | Znalac | CC0 | Amb_Gece | http://www.freesound.org/people/Znalac/sounds/163697/ |
+| Fire.wav | Adam_N | CC0 | Fire_Loop, Fire_Rumble, Fire_Whoosh | http://www.freesound.org/people/Adam_N/sounds/164661/ |
+| Fire Crackling 01.wav | kingsrow | CC0 | Fire_Rumble | http://www.freesound.org/people/kingsrow/sounds/181563/ |
+| engine2_idle_loop2.wav | ReadeOnly | CC0 | Amb_Yol | http://www.freesound.org/people/ReadeOnly/sounds/186936/ |
+| 111224_04 wind.WAV | toiletrolltube | CC0 | Amb_Orman | http://www.freesound.org/people/toiletrolltube/sounds/179496/ |
+| Burning Fire | Vurca | CC0 | Fire_Crackle, Fire_Loop | http://www.freesound.org/people/Vurca/sounds/189212/ |
+| EXT_RainInPuddle.wav | jongrubbs | CC0 | Hose_Water_Spray | http://www.freesound.org/people/jongrubbs/sounds/202898/ |
+| big crane idle  | Yuval | CC-BY | Truck_Engine | http://www.freesound.org/people/Yuval/sounds/209992/ |
+| big crane idle  | Yuval | CC-BY | Truck_Engine | http://www.freesound.org/people/Yuval/sounds/209992/ |
+| burning-fire-steam.wav | laribum | CC0 | Fire_Rumble | http://www.freesound.org/people/laribum/sounds/213802/ |
+| Wind at door howling 4.wav | Bosk1 | CC-BY | Amb_Fabrika, Amb_Gece | http://www.freesound.org/people/Bosk1/sounds/217186/ |
+| Wind at door howling 4.wav | Bosk1 | CC-BY | Amb_Gece, Amb_Yol | http://www.freesound.org/people/Bosk1/sounds/217186/ |
+| Idle and Rev - Engine.wav | wikusv | CC-BY | Amb_Fabrika | http://www.freesound.org/people/wikusv/sounds/232272/ |
+| voice of birds | moloch777 | CC-BY | Amb_Orman | http://www.freesound.org/people/moloch777/sounds/242490/ |
+| voice of birds recorded in the forest | moloch777 | CC-BY | Amb_Orman | http://www.freesound.org/people/moloch777/sounds/242491/ |
+| BIRDS | Julien Nicolas | CC-BY | Amb_Orman | http://www.freesound.org/people/Julien%20Nicolas/sounds/243459/ |
+| BIRDS | Julien Nicolas | CC-BY | Amb_Orman | http://www.freesound.org/people/Julien%20Nicolas/sounds/243459/ |
+| Diesel-drive2.wav | fastson | CC0 | Amb_Fabrika | http://www.freesound.org/people/fastson/sounds/243773/ |
+| Cat meow | philsapphire | CC0 | Cat_Meow | http://www.freesound.org/people/philsapphire/sounds/256452/ |

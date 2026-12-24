@@ -234,6 +234,19 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Dispatch")
 	bool bArrivedAtScene = false;
 
+	/** Oyuncu itfaiye aracıyla yola çıktı mı? Çıktıktan sonra yön okları ve hedef işareti gösterilmez */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Status")
+	bool bLeftStation = false;
+
+	/** Senaryonun ortam sesi */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> AmbienceAudio = nullptr;
+	float AmbienceLevel = 0.05f;
+	void UpdateAmbience(float DeltaTime);
+
+	/** Oyuncu olay yerine vardı mı? Görev yöneticisi yoksa true döner */
+	static bool HasPlayerReachedScene(const UWorld* World);
+
 	/** Merkez ihbar bildirim kartı görünürlük sayacı (sn) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Dispatch")
 	float DispatchCardTimer = 0.0f;

@@ -8,6 +8,7 @@
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 
@@ -79,10 +80,10 @@ AFireGearLockerActor::AFireGearLockerActor()
 	LockerLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("LockerLight"));
 	LockerLight->SetupAttachment(RootComponent);
 	LockerLight->SetRelativeLocation(FVector(55.0f, 0.0f, 185.0f));
-	LockerLight->SetLightColor(FLinearColor(0.25f, 0.90f, 1.0f));
+	LockerLight->SetLightColor(FLinearColor(1.0f, 0.90f, 0.72f));
 	LockerLight->IntensityUnits = ELightUnits::Candelas;
-	LockerLight->Intensity = 42.0f;
-	LockerLight->AttenuationRadius = 420.0f;
+	LockerLight->Intensity = 7.0f;
+	LockerLight->AttenuationRadius = 300.0f;
 	LockerLight->SetCastShadows(false);
 }
 
@@ -131,7 +132,18 @@ void AFireGearLockerActor::BeginPlay()
 		RackHelmetDomeMesh->SetStaticMesh(SphereMesh);
 		if (HelmetRedMat) RackHelmetDomeMesh->SetMaterial(0, HelmetRedMat);
 	}
-	if (CylMesh && RackHelmetBrimMesh)
+	// Rafta karakterin taktığı gerçek kask dursun (paket yoksa basit şekil kalır)
+	UStaticMesh* RealHelmet = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fab/Firefighter_Helmet/base.base"));
+	UMaterialInterface* RealHelmetMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Models/Kask/M_ItfaiyeKaski.M_ItfaiyeKaski"));
+	if (RealHelmet && RealHelmetMat && RackHelmetDomeMesh)
+	{
+		bUsingRealHelmet = true;
+		RackHelmetDomeMesh->SetStaticMesh(RealHelmet);
+		RackHelmetDomeMesh->SetMaterial(0, RealHelmetMat);
+		RackHelmetDomeMesh->SetRelativeLocation(FVector(2.0f, 0.0f, 166.0f));
+		RackHelmetDomeMesh->SetRelativeScale3D(FVector(0.19f));
+	}
+	if (CylMesh && RackHelmetBrimMesh && !bUsingRealHelmet)
 	{
 		RackHelmetBrimMesh->SetStaticMesh(CylMesh);
 		if (HelmetRedMat) RackHelmetBrimMesh->SetMaterial(0, HelmetRedMat);
@@ -140,6 +152,33 @@ void AFireGearLockerActor::BeginPlay()
 	{
 		RackSCBATankMesh->SetStaticMesh(CylMesh);
 		if (TankMat) RackSCBATankMesh->SetMaterial(0, TankMat);
+	}
+
+	// İstasyonla aynı tarzdaki gerçek dolap, ceket ve tüp modelleri (yoksa basit şekiller kalır)
+	auto UseModel = [](UStaticMeshComponent* Comp, UStaticMesh* Model, const FVector& Location, float Scale)
+	{
+		if (!Comp || !Model) return;
+		Comp->SetStaticMesh(Model);
+		Comp->EmptyOverrideMaterials();
+		Comp->SetRelativeLocation(Location);
+		Comp->SetRelativeScale3D(FVector(Scale));
+	};
+	UStaticMesh* LockerModel = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FireSimulation/Istasyon/Modeller/SM_GiyinmeDolabi.SM_GiyinmeDolabi"));
+	UStaticMesh* JacketModel = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FireSimulation/Istasyon/Modeller/SM_ItfaiyeciCeketi.SM_ItfaiyeciCeketi"));
+	UStaticMesh* TankModel = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FireSimulation/Istasyon/Modeller/SM_OksijenTupu.SM_OksijenTupu"));
+	if (LockerModel && JacketModel && TankModel)
+	{
+		UseModel(LockerBackMesh, LockerModel, FVector::ZeroVector, 1.0f);
+		UseModel(HangingJacketMesh, JacketModel, FVector(-1.0f, 12.0f, 107.0f), 0.92f);
+		UseModel(RackSCBATankMesh, TankModel, FVector(-12.0f, -36.0f, 90.0f), 1.0f);
+		for (UStaticMeshComponent* Old : { LockerSideLeftMesh, LockerSideRightMesh, LockerShelfMesh, JacketStripeMesh })
+		{
+			if (Old) Old->SetStaticMesh(nullptr);
+		}
+		if (RackHelmetDomeMesh)
+		{
+			RackHelmetDomeMesh->AddRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
+		}
 	}
 }
 
@@ -155,10 +194,9 @@ void AFireGearLockerActor::StartEquippingGear(AFirefighterCharacter* Firefighter
 	DressingElapsed = 0.0f;
 	DressingProgressPercent = 0.0f;
 	AppliedStage = 0;
+	PlayedSoundCues = 0;
 	CurrentDressingStepLabel = TEXT("1/3 Yanmaz itfaiye tulumu giyiliyor...");
-
-	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetRadioStaticSound(),
-		GetActorLocation(), 0.55f * UFireAudioHelper::GetEffectiveVolume(), 1.25f);
+	DressingDuration = Firefighter->PlayDressingAnimation(GetActorLocation());
 }
 
 void AFireGearLockerActor::Tick(float DeltaTime)
@@ -174,10 +212,9 @@ void AFireGearLockerActor::Tick(float DeltaTime)
 	if (bGearTaken)
 	{
 		bIsPlayerNearby = false;
-		if (LockerLight && LockerLight->Intensity > 10.0f)
+		if (LockerLight && LockerLight->Intensity > 2.1f)
 		{
-			LockerLight->SetLightColor(FLinearColor(0.20f, 0.95f, 0.45f));
-			LockerLight->SetIntensity(FMath::FInterpTo(LockerLight->Intensity, 10.0f, DeltaTime, 4.0f));
+			LockerLight->SetIntensity(FMath::FInterpTo(LockerLight->Intensity, 2.0f, DeltaTime, 4.0f));
 		}
 		return;
 	}
@@ -193,7 +230,7 @@ void AFireGearLockerActor::Tick(float DeltaTime)
 
 	if (LockerLight)
 	{
-		const float Pulse = 36.0f + 22.0f * FMath::Sin(World->GetTimeSeconds() * 5.0f);
+		const float Pulse = 7.0f + 3.0f * FMath::Sin(World->GetTimeSeconds() * 3.0f);
 		LockerLight->SetIntensity(Pulse);
 	}
 
@@ -202,47 +239,80 @@ void AFireGearLockerActor::Tick(float DeltaTime)
 		return;
 	}
 
-	const float TotalDuration = 1.65f;
 	DressingElapsed += DeltaTime;
-	DressingProgressPercent = FMath::Clamp((DressingElapsed / TotalDuration) * 100.0f, 0.0f, 100.0f);
+	DressingProgressPercent = FMath::Clamp((DressingElapsed / FMath::Max(0.1f, DressingDuration)) * 100.0f, 0.0f, 100.0f);
 
-	// Aşama 1: Reflektörlü yanmaz tulum giyildi
-	if (AppliedStage < 1 && DressingElapsed >= 0.45f)
+	// Sesler, animasyondaki el hareketleriyle aynı anda çalar
+	enum class EGearSound : uint8 { Cloth, Zip, Buckle };
+	struct FGearCue { float Time; EGearSound Sound; float Pitch; };
+	static const FGearCue Cues[] = {
+		{ 0.55f, EGearSound::Cloth, 1.0f }, { 1.35f, EGearSound::Cloth, 1.1f }, { 2.15f, EGearSound::Cloth, 0.95f },
+		{ 3.00f, EGearSound::Zip, 1.0f },   { 4.00f, EGearSound::Buckle, 0.75f }, { 4.45f, EGearSound::Cloth, 0.8f },
+		{ 5.10f, EGearSound::Cloth, 1.2f }, { 5.65f, EGearSound::Buckle, 1.0f },  { 6.65f, EGearSound::Cloth, 1.3f },
+		{ 7.30f, EGearSound::Buckle, 1.25f }
+	};
+	while (PlayedSoundCues < static_cast<int32>(UE_ARRAY_COUNT(Cues)) && DressingElapsed >= Cues[PlayedSoundCues].Time)
+	{
+		const FGearCue& Cue = Cues[PlayedSoundCues++];
+		USoundWave* Sound = (Cue.Sound == EGearSound::Cloth) ? UFireAudioHelper::GetGearClothSound()
+			: (Cue.Sound == EGearSound::Zip ? UFireAudioHelper::GetGearZipSound() : UFireAudioHelper::GetGearBuckleSound());
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, DressingPlayer->GetActorLocation(),
+			0.8f * UFireAudioHelper::GetEffectiveVolume(), Cue.Pitch);
+	}
+
+	// Ceket askıdan alındı
+	if (HangingJacketMesh && HangingJacketMesh->GetVisibleFlag() && DressingElapsed >= 0.60f)
+	{
+		HangingJacketMesh->SetVisibility(false, true);
+	}
+
+	// Aşama 1: Kollar geçti, reflektörlü yanmaz tulum üstünde
+	if (AppliedStage < 1 && DressingElapsed >= 1.55f)
 	{
 		AppliedStage = 1;
 		DressingPlayer->EquipTurnoutGearStage(1);
-		if (HangingJacketMesh) HangingJacketMesh->SetVisibility(false, true);
-		CurrentDressingStepLabel = TEXT("2/3 Oksijen tüpü ve maske takılıyor...");
-		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(),
-			GetActorLocation(), 0.35f * UFireAudioHelper::GetEffectiveVolume(), 1.45f);
 	}
 
-	// Aşama 2: SCBA oksijen tüpü + maske + telsiz takıldı
-	if (AppliedStage < 2 && DressingElapsed >= 1.05f)
+	// Tüp eldeyken elleri izler, sonra sırta geçer
+	if (AppliedStage < 2 && DressingElapsed >= 3.95f)
+	{
+		CurrentDressingStepLabel = TEXT("2/3 Oksijen tüpü ve maske takılıyor...");
+		if (RackSCBATankMesh)
+		{
+			RackSCBATankMesh->SetWorldLocation(DressingPlayer->GetHandsMidpoint());
+		}
+	}
+	if (AppliedStage < 2 && DressingElapsed >= 4.65f)
 	{
 		AppliedStage = 2;
 		DressingPlayer->EquipTurnoutGearStage(2);
 		if (RackSCBATankMesh) RackSCBATankMesh->SetVisibility(false);
-		CurrentDressingStepLabel = TEXT("3/3 Kask ve fener takılıyor...");
-		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(),
-			GetActorLocation(), 0.38f * UFireAudioHelper::GetEffectiveVolume(), 1.60f);
 	}
 
-	// Aşama 3: Kask + fener takıldı -> Operasyona hazır!
-	if (DressingElapsed >= TotalDuration)
+	// Kask raftan alınıp başa geçirilir
+	if (AppliedStage < 3 && DressingElapsed >= 6.10f)
+	{
+		CurrentDressingStepLabel = TEXT("3/3 Kask ve fener takılıyor...");
+		if (RackHelmetDomeMesh)
+		{
+			RackHelmetDomeMesh->SetWorldLocation(DressingPlayer->GetHandsMidpoint());
+			RackHelmetDomeMesh->SetWorldRotation(DressingPlayer->GetActorRotation());
+		}
+		if (RackHelmetBrimMesh) RackHelmetBrimMesh->SetVisibility(false);
+	}
+	if (AppliedStage < 3 && DressingElapsed >= 6.70f)
 	{
 		AppliedStage = 3;
+		DressingPlayer->EquipTurnoutGearStage(3);
+		if (RackHelmetDomeMesh) RackHelmetDomeMesh->SetVisibility(false);
+	}
+
+	// Çene kayışı da bağlandı -> Operasyona hazır!
+	if (DressingElapsed >= DressingDuration)
+	{
 		bIsDressing = false;
 		bGearTaken = true;
 		DressingProgressPercent = 100.0f;
-		DressingPlayer->EquipTurnoutGearStage(3);
-
-		if (RackHelmetDomeMesh) RackHelmetDomeMesh->SetVisibility(false);
-		if (RackHelmetBrimMesh) RackHelmetBrimMesh->SetVisibility(false);
-
-		UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireExtinguishedSound(),
-			GetActorLocation(), 0.85f * UFireAudioHelper::GetEffectiveVolume(), 1.15f);
-
 		for (TActorIterator<AFireMissionManager> MgrIt(World); MgrIt; ++MgrIt)
 		{
 			// Öncelik adım sistemi aktifse puan & telsiz onayını FireMissionManager verir; değilse yedek olarak bildir

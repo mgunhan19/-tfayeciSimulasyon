@@ -6,6 +6,7 @@
 #include "Simulasyon_gameCharacter.h"
 #include "FirefighterCharacter.generated.h"
 
+class UAnimInstance;
 class AFireExtinguisher;
 class ACivilianVictim;
 class UAudioComponent;
@@ -140,7 +141,7 @@ public:
 	float HeavyHoseWalkSpeed = 420.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Movement")
-	float CarryVictimWalkSpeed = 300.0f;
+	float CarryVictimWalkSpeed = 150.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Movement")
 	float CrouchWalkSpeed = 270.0f;
@@ -204,7 +205,7 @@ public:
 
 	/** Araç hortumunun maksimum uzama uzunluğu (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firefighter|Equipment", meta = (ClampMin = "1500.0", ClampMax = "8000.0"))
-	float MaxHoseLengthCm = 4200.0f;
+	float MaxHoseLengthCm = 8000.0f;
 
 	/** Hortum su vanası açık mı? */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Firefighter|Equipment")
@@ -346,6 +347,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
 	void SwingFireAxe();
 
+	// ----------------- HAREKET ANİMASYONLARI -----------------
+	/** Bir hareket animasyonu sürüyor mu? (Bu sırada yürüme ve etkileşim kilitlidir) */
+	bool IsActionLocked() const { return ActionLockTimer > 0.0f || bWorkPose; }
+
+	/** Kapıya tekme at. Tekmenin süresini döndürür; zaten bir hareket sürüyorsa 0 döner */
+	float PlayDoorKick(const FVector& DoorCenter);
+
+	/** Dolaptan ceket, tüp ve kask giyme hareketi. Süreyi (sn) döndürür */
+	float PlayDressingAnimation(const FVector& LockerLocation);
+
+	/** Kazazedenin üzerine eğilip kaldırma / yere bırakma hareketi */
+	void PlayVictimHandlingAnimation(const FVector& FocusPoint, float Duration);
+
+	/** Her karede çağrıldığı sürece eğilip iki elle çalışma duruşu (takoz, akü, hidrolik kesici) */
+	void HoldWorkAnimation(const FVector& FocusPoint);
+
+	/** İki elin orta noktası (elde taşınan ekipman için) */
+	FVector GetHandsMidpoint() const;
+
 	/** Duman altında eğilme modunu aç / kapa */
 	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
 	void ToggleLowCrouch();
@@ -377,7 +397,7 @@ public:
 	void SetupFirefighterEquipment();
 
 private:
-	static constexpr int32 NumPhysicalHoseSegments = 16;
+	static constexpr int32 NumPhysicalHoseSegments = 40;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USplineMeshComponent>> PhysicalHoseSegments;
@@ -401,8 +421,83 @@ private:
 
 	/** Duvar/kapı köşelerine sarılan dinamik hortum düğüm noktaları */
 	TArray<FVector> HoseCornerAnchors;
+	/** Son düğümü engelsiz gören en son hortum ucu konumu: araya duvar girince yeni düğüm buraya konur */
+	FVector HoseLastClearPoint = FVector::ZeroVector;
+	bool bHoseLastClearValid = false;
+
+	// ----------------- HORTUM TUTUŞU -----------------
+	/** 0 = yok, 1 = durma, 2-5 = yürüme (ileri, geri, sol, sağ) */
+	int32 HoseHoldState = 0;
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimMontage> HoseHoldMontage = nullptr;
+	void UpdateHoseHoldAnimation(float DeltaTime);
+
+	// ----------------- KAMERA -----------------
+	bool bBodyHiddenFromCamera = false;
+	bool bCarryCameraActive = false;
+	TWeakObjectPtr<class ACivilianVictim> CameraHiddenVictim;
+	/** Kamera gövdenin içine girerse gövdeyi oyuncuya gizle; kazazede taşırken kamerayı aç */
+	void UpdateCameraView(float DeltaTime);
 
 	float AxeCooldown = 0.0f;
+	float AxeImpactTimer = 0.0f;
+	void PerformAxeImpact();
+
+	/** Elde görünen itfaiye baltası */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> AxeMeshComponent = nullptr;
+
+	/** Sırayla oynatılan tek hareket parçası */
+	struct FActionClip
+	{
+		const TCHAR* Path = nullptr;
+		float Start = 0.0f;
+		float Duration = 1.0f;
+		float Rate = 1.0f;
+		bool bLoop = false;
+	};
+	TArray<FActionClip> ActionQueue;
+	float ActionClipTimer = 0.0f;
+	float ActionLockTimer = 0.0f;
+	bool bWorkPose = false;
+	float WorkHoldTimer = 0.0f;
+	bool bHasActionFocus = false;
+	FVector ActionFocus = FVector::ZeroVector;
+	bool bHasActionMoveTarget = false;
+	FVector ActionMoveTarget = FVector::ZeroVector;
+	float ActionViewTimer = 0.0f;
+	float ActionViewYaw = 0.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimMontage> ActiveActionMontage = nullptr;
+
+	bool PlayActionClip(const FActionClip& Clip);
+	void StartActionSequence(const TArray<FActionClip>& Clips, const FVector* FocusPoint);
+	void UpdateActionAnimations(float DeltaTime);
+	void InitializeAxeMesh();
+
+	/** [V] ile yakındaki itfaiye aracına bin */
+	void TryEnterFireTruck();
+
+	// ----------------- YATAK -----------------
+	/** Yatakta uyuma döngüsünü başlat: kapsül yatağın yanında durur, gövdeyi animasyon yatağa yatırır */
+	void BeginSleepInBed(const FVector& BedCenter, const FVector& HeadDirection, float BedLength, float MattressTopZ, float FloorZ, const FVector& PreferredSide, const TArray<AActor*>& BedActors);
+	void UpdateBedAnimation(float DeltaTime);
+
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> SavedAnimClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimSequence> BedGetUpSequence = nullptr;
+
+	bool bGettingOutOfBed = false;
+	float BedElapsed = 0.0f;
+	float BedDuration = 0.0f;
+	/** Yatağın animasyonda varsayılan yükseklikten farkı (cm) */
+	float BedMeshLift = 0.0f;
+	/** Kameranın yatan gövdeye bakması için kaydırma */
+	FVector BedCameraOffset = FVector::ZeroVector;
+	FVector BedStandLocation = FVector::ZeroVector;
 	float KinkWarningCooldown = 0.0f;
 	TWeakObjectPtr<AActor> LookedAtDoorActor;
 	TWeakObjectPtr<AActor> LastCheckedCoolDoor;

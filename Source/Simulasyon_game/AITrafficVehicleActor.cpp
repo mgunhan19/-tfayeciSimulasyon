@@ -67,6 +67,20 @@ void AAITrafficVehicleActor::BeginPlay()
 
 void AAITrafficVehicleActor::BuildVehicleVisuals()
 {
+	// Gerçekçi otomobil modelleri (Vehicle Variety Pack). Paket yoksa aşağıdaki basit şekiller kullanılır.
+	static const TCHAR* RealCars[] = { TEXT("SM_Hatchback"), TEXT("SM_SUV"), TEXT("SM_Pickup"), TEXT("SM_SportsCar") };
+	const int32 CarIdx = FMath::RandRange(0, UE_ARRAY_COUNT(RealCars) - 1);
+	UStaticMesh* RealCar = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/VehicleVarietyPack/Meshes/%s.%s"), RealCars[CarIdx], RealCars[CarIdx]));
+	if (BodyMesh && RealCar)
+	{
+		BodyMesh->SetStaticMesh(RealCar);
+		BodyMesh->EmptyOverrideMaterials();
+		BodyMesh->SetRelativeScale3D(FVector::OneVector);
+		BodyMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -69.0f)); // Aktör merkezi yerden 68 cm yukarıda
+		if (CabinMesh) CabinMesh->SetVisibility(false);
+		return;
+	}
+
 	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));

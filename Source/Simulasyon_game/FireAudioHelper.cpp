@@ -93,8 +93,10 @@ FSoundAttenuationSettings UFireAudioHelper::BuildAttenuationSettings(EFireAudioC
 	switch (Category)
 	{
 	case EFireAudioCategory::Fire:
-		Settings.AttenuationShapeExtents = FVector(120.0f, 0.0f, 0.0f);
-		Settings.FalloffDistance = 2200.0f;
+		// Olay yerinde net duyulur, 20 metreden sonra hiç duyulmaz
+		Settings.DistanceAlgorithm = EAttenuationDistanceModel::Linear;
+		Settings.AttenuationShapeExtents = FVector(250.0f, 0.0f, 0.0f);
+		Settings.FalloffDistance = 1750.0f;
 		Settings.OcclusionLowPassFilterFrequency = 1750.0f;
 		Settings.OcclusionVolumeAttenuation = 0.50f;
 		break;
@@ -146,8 +148,60 @@ void UFireAudioHelper::ConfigureAudioComponent(UAudioComponent* AudioComp, EFire
 	AudioComp->AttenuationOverrides = BuildAttenuationSettings(Category);
 }
 
-USoundWaveProcedural* UFireAudioHelper::CreateSoundFromWav(const FString& RelativeWavPath, int32 LoopCount)
+USoundAttenuation* UFireAudioHelper::GetSharedAttenuation(EFireAudioCategory Category)
 {
+	static TMap<EFireAudioCategory, USoundAttenuation*> Cache;
+	USoundAttenuation*& Entry = Cache.FindOrAdd(Category);
+	if (!Entry)
+	{
+		Entry = NewObject<USoundAttenuation>(GetTransientPackage());
+		Entry->AddToRoot();
+		Entry->Attenuation = BuildAttenuationSettings(Category);
+	}
+	return Entry;
+}
+
+USoundWave* UFireAudioHelper::CreateSoundFromWav(const FString& RelativeWavPath, int32 LoopCount, EFireAudioCategory Category)
+{
+	// Asıl kaynak içe aktarılmış ses varlığıdır: kısa sesler bitince kendiliğinden kapanır, sürekli sesler motor tarafından döndürülür
+	static TMap<FString, USoundWave*> AssetCache;
+	USoundWave* Asset = nullptr;
+	if (USoundWave** Found = AssetCache.Find(RelativeWavPath))
+	{
+		Asset = *Found;
+	}
+	else
+	{
+		const FString Name = FPaths::GetBaseFilename(RelativeWavPath);
+		Asset = LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/%s/%s.%s"), *FPaths::GetPath(RelativeWavPath), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Asset)
+		{
+			Asset->AddToRoot();
+			Asset->bLooping = LoopCount >= 30;
+			Asset->VirtualizationMode = Asset->bLooping ? EVirtualizationMode::PlayWhenSilent : EVirtualizationMode::Disabled;
+			Asset->AttenuationSettings = GetSharedAttenuation(Category);
+		}
+		AssetCache.Add(RelativeWavPath, Asset);
+	}
+	if (Asset)
+	{
+		return Asset;
+	}
+
+	// Her dosya diskten bir kez okunur; sürekli sesler bellekte kopyalanmadan aynı veriyi döndürür
+	struct FCachedWav
+	{
+		TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> Pcm;
+		int32 SampleRate = 48000;
+		int32 NumChannels = 1;
+		int32 Frames = 0;
+	};
+	static TMap<FString, FCachedWav> WavCache;
+	if (const FCachedWav* Cached = WavCache.Find(RelativeWavPath))
+	{
+		return BuildWave(Cached->Pcm, Cached->SampleRate, Cached->NumChannels, Cached->Frames, LoopCount, Category);
+	}
+
 	const FString FullPath = FPaths::ProjectContentDir() / RelativeWavPath;
 	TArray<uint8> FileData;
 
@@ -211,172 +265,236 @@ USoundWaveProcedural* UFireAudioHelper::CreateSoundFromWav(const FString& Relati
 	const int32 FrameSize = BytesPerSample * NumChannels;
 	const int32 FramesPerLoop = DataSize / FMath::Max(1, FrameSize);
 
+	FCachedWav& NewEntry = WavCache.Add(RelativeWavPath);
+	NewEntry.Pcm = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>(FileData.GetData() + DataOffset, FramesPerLoop * FrameSize);
+	NewEntry.SampleRate = SampleRate;
+	NewEntry.NumChannels = NumChannels;
+	NewEntry.Frames = FramesPerLoop;
+	return BuildWave(NewEntry.Pcm, SampleRate, NumChannels, FramesPerLoop, LoopCount, Category);
+}
+
+USoundWave* UFireAudioHelper::BuildWave(TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> Pcm, int32 SampleRate, int32 NumChannels, int32 Frames, int32 LoopCount, EFireAudioCategory Category)
+{
 	USoundWaveProcedural* Sound = NewObject<USoundWaveProcedural>();
-	if (!Sound)
+	if (!Sound || !Pcm.IsValid() || Pcm->Num() == 0)
 	{
 		return nullptr;
 	}
 
 	Sound->SetSampleRate(SampleRate);
 	Sound->NumChannels = NumChannels;
-	Sound->Duration = (static_cast<float>(FramesPerLoop) * static_cast<float>(LoopCount)) / static_cast<float>(SampleRate);
-	Sound->TotalSamples = FramesPerLoop * LoopCount;
 	Sound->bLooping = false;
+	// Yerinde çalınan her ses uzaklaştıkça kısılır (2B çalınanları etkilemez)
+	Sound->AttenuationSettings = GetSharedAttenuation(Category);
 
-	const uint8* PcmStart = FileData.GetData() + DataOffset;
-	for (int32 c = 0; c < LoopCount; ++c)
+	if (LoopCount >= 30)
 	{
-		Sound->QueueAudio(PcmStart, DataSize);
+		// Sürekli ses: kuyruk azaldıkça aynı veri yeniden eklenir
+		Sound->Duration = INDEFINITELY_LOOPING_DURATION;
+		Sound->OnSoundWaveProceduralUnderflow.BindLambda([Pcm](USoundWaveProcedural* Wave, int32 SamplesNeeded)
+		{
+			if (Wave)
+			{
+				Wave->QueueAudio(Pcm->GetData(), Pcm->Num());
+			}
+		});
+		Sound->QueueAudio(Pcm->GetData(), Pcm->Num());
 	}
-
+	else
+	{
+		Sound->Duration = (static_cast<float>(Frames) * static_cast<float>(LoopCount)) / static_cast<float>(SampleRate);
+		Sound->TotalSamples = Frames * LoopCount;
+		for (int32 c = 0; c < LoopCount; ++c)
+		{
+			Sound->QueueAudio(Pcm->GetData(), Pcm->Num());
+		}
+	}
 	return Sound;
 }
 
 // ----------------- YANGIN SESLERİ -----------------
-USoundWaveProcedural* UFireAudioHelper::GetFireRumbleSound()
+USoundWave* UFireAudioHelper::GetFireRumbleSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Rumble.wav"), 40); // ~240 sn kesintisiz
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Rumble.wav"), 40, EFireAudioCategory::Fire); // ~240 sn kesintisiz
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFireCrackleSound()
+USoundWave* UFireAudioHelper::GetFireCrackleSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Crackle.wav"), 40); // ~240 sn kesintisiz
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Crackle.wav"), 40, EFireAudioCategory::Fire); // ~240 sn kesintisiz
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFirePopSound()
+USoundWave* UFireAudioHelper::GetFirePopSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Pop.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Pop.wav"), 1, EFireAudioCategory::Fire);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFireWhooshSound()
+USoundWave* UFireAudioHelper::GetFireWhooshSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Whoosh.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Whoosh.wav"), 1, EFireAudioCategory::Fire);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFireLoopSound()
+USoundWave* UFireAudioHelper::GetFireLoopSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Loop.wav"), 40);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Loop.wav"), 40, EFireAudioCategory::Fire);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFireSizzleSound()
+USoundWave* UFireAudioHelper::GetFireSizzleSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Sizzle.wav"), 4);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Sizzle.wav"), 4, EFireAudioCategory::Fire);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFireExtinguishedSound()
+USoundWave* UFireAudioHelper::GetFireExtinguishedSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Extinguished.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Fire_Extinguished.wav"), 1, EFireAudioCategory::Fire);
 }
 
 // ----------------- SÖNDÜRME & EKİPMAN -----------------
-USoundWaveProcedural* UFireAudioHelper::GetExtinguisherSpraySound()
+USoundWave* UFireAudioHelper::GetExtinguisherSpraySound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Extinguisher_Spray.wav"), 30);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetHoseWaterSpraySound()
+USoundWave* UFireAudioHelper::GetHoseWaterSpraySound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Hose_Water_Spray.wav"), 30);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFoamSpraySound()
+USoundWave* UFireAudioHelper::GetFoamSpraySound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Foam_Spray.wav"), 30);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetDryChemSpraySound()
+USoundWave* UFireAudioHelper::GetDryChemSpraySound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/DryChem_Spray.wav"), 30);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetRadioStaticSound()
+USoundWave* UFireAudioHelper::GetRadioStaticSound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Radio_Static.wav"), 1);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetSCBABreathSound()
+USoundWave* UFireAudioHelper::GetSCBABreathSound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/SCBA_Breath.wav"), 40);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetPASSAlarmSound()
+USoundWave* UFireAudioHelper::GetPASSAlarmSound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/PASS_Alarm.wav"), 30);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetHeartbeatSound()
+USoundWave* UFireAudioHelper::GetHeartbeatSound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Heartbeat_Pulse.wav"), 40);
 }
 
 // ----------------- ARAÇ & ALARM -----------------
-USoundWaveProcedural* UFireAudioHelper::GetAmbulanceSirenSound()
+USoundWave* UFireAudioHelper::GetAmbulanceSirenSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Ambulance_Siren.wav"), 40);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Ambulance_Siren.wav"), 40, EFireAudioCategory::Vehicle);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetStationAlarmSound()
+USoundWave* UFireAudioHelper::GetStationAlarmSound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Station_Alarm.wav"), 1);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFireTruckSirenSound()
+USoundWave* UFireAudioHelper::GetFireTruckSirenSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Truck_Siren.wav"), 40);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Truck_Siren.wav"), 40, EFireAudioCategory::Vehicle);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetFireTruckEngineSound()
+USoundWave* UFireAudioHelper::GetFireTruckEngineSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Truck_Engine.wav"), 40);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Truck_Engine.wav"), 40, EFireAudioCategory::Vehicle);
 }
 
 // ----------------- SİVİL & ÇEVRESEL OLAYLAR -----------------
-USoundWaveProcedural* UFireAudioHelper::GetCivilianCoughSound()
+USoundWave* UFireAudioHelper::GetCivilianCoughSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Civilian_Cough.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Civilian_Cough.wav"), 1, EFireAudioCategory::Voice);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetCivilianHelpSound()
+USoundWave* UFireAudioHelper::GetCivilianHelpSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Civilian_Help.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Civilian_Help.wav"), 1, EFireAudioCategory::Voice);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetDoorBreachSound()
+USoundWave* UFireAudioHelper::GetDoorBreachSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Door_Breach.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Door_Breach.wav"), 1, EFireAudioCategory::Impact);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetGlassBreakSound()
+USoundWave* UFireAudioHelper::GetGlassBreakSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Glass_Break.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Glass_Break.wav"), 1, EFireAudioCategory::Impact);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetStructureCreakSound()
+USoundWave* UFireAudioHelper::GetStructureCreakSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Structure_Creak.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Structure_Creak.wav"), 1, EFireAudioCategory::Impact);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetGasExplosionSound()
+USoundWave* UFireAudioHelper::GetGasExplosionSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Gas_Explosion.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Gas_Explosion.wav"), 1, EFireAudioCategory::Impact);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetElectricArcSound()
+USoundWave* UFireAudioHelper::GetElectricArcSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Electric_Arc.wav"), 20);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Electric_Arc.wav"), 20, EFireAudioCategory::Impact);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetHerdingHornSound()
+USoundWave* UFireAudioHelper::GetHerdingHornSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Herding_Horn.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Herding_Horn.wav"), 1, EFireAudioCategory::Impact);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetAnimalPanicSound()
+USoundWave* UFireAudioHelper::GetAnimalPanicSound()
 {
-	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Animal_Panic.wav"), 1);
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Animal_Panic.wav"), 1, EFireAudioCategory::Voice);
 }
 
-USoundWaveProcedural* UFireAudioHelper::GetPoleSlideSound()
+USoundWave* UFireAudioHelper::GetAnimalCallSound(int32 SpeciesIndex)
+{
+	// Sıra EForestAnimalSpecies ile aynıdır: geyik, tilki, yavru geyik, kuş
+	const TCHAR* Path = (SpeciesIndex == 1) ? TEXT("FireSimulation/Audio/Animal_Fox.wav")
+		: ((SpeciesIndex == 3) ? TEXT("FireSimulation/Audio/Animal_Bird.wav") : TEXT("FireSimulation/Audio/Animal_Deer.wav"));
+	return CreateSoundFromWav(Path, 1, EFireAudioCategory::Voice);
+}
+
+USoundWave* UFireAudioHelper::GetCatMeowSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Cat_Meow.wav"), 1, EFireAudioCategory::Voice);
+}
+
+USoundWave* UFireAudioHelper::GetHelicopterSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Helikopter.wav"), 40, EFireAudioCategory::Vehicle);
+}
+
+USoundWave* UFireAudioHelper::GetAmbienceSound(const FString& FileName)
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/") + FileName, 40, EFireAudioCategory::Equipment);
+}
+
+USoundWave* UFireAudioHelper::GetPoleSlideSound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Pole_Slide.wav"), 1);
+}
+
+USoundWave* UFireAudioHelper::GetGearClothSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Gear_Cloth.wav"), 1);
+}
+
+USoundWave* UFireAudioHelper::GetGearZipSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Gear_Zip.wav"), 1);
+}
+
+USoundWave* UFireAudioHelper::GetGearBuckleSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Gear_Buckle.wav"), 1);
 }

@@ -2,6 +2,295 @@
 
 En yeni kayıt en üstte durur. Her kayıt neyin, nerede ve neden değiştiğini yazar.
 
+## 2026-12-24 (22): Gerçek itfaiyeci karakteri, gerçek alev ve su, yeni sesler, hortum sınırı
+
+**Hortum hatası:** Hortum 50 metreye ulaşınca kod karakteri her karede geri ışınlıyordu. Ormanda arkadaki ateşlerde dönememe ve kamera sallanması bundandı. Sınır 80 metreye çıktı. Sınıra gelince yalnızca daha uzağa gitmek engellenir; dönmek, yana ve geri yürümek serbesttir.
+
+**Ses hatası:** Kısa sesler bitince kapanmıyor, 32 seslik sınırı dolduruyordu. Ayrıca tek seferlik sesler uzaklığa göre kısılmıyor, haritanın her yerinden duyuluyordu.
+
+| Dosya | Değişiklik |
+|---|---|
+| `FirefighterCharacter.*` | Hortum sınırı yumuşatıldı, küçük eşya ve çalı hortumu tutmaz, "hortum maksimum uzunluk" yazısı kaldırıldı. Yeni gövde, kıyafet ve ekipman bağlandı |
+| `Content/FireSimulation/Karakter/` | Yeni: `SK_Itfaiyeci` gövdesi, müdahale ve istasyon kıyafeti, solunum tüpü, yüz maskesi |
+| `Tools/karakter/scba_modelleri.py` | Yeni: tüp ve maskeyi üreten Blender programı |
+| `FireAudioHelper.*` | İçe aktarılmış sesler kullanılır, her sesin mesafe ayarı vardır. Yangın 20 metreden sonra duyulmaz |
+| `Content/FireSimulation/Audio/`, `Tools/sesler/` | 22 ses gerçek kayıtlardan yeniden yapıldı: alev, su, geyik, tilki, kuş, kedi, öksürük, cam, motor, helikopter, dört ortam sesi |
+| `FireMissionManager.*` | Her senaryonun ortam sesi var: orman, gece mahallesi, otoyol, fabrika. İstasyonda çok kısık çalar |
+| `FireActor.*` | Gerçek alev görüntüleri (üç çeşit), yerde yayılan alçak alev, küçük kıvılcım. Yan yana ateşlerin sesi üst üste binmez. Uzaktaki ateşin sesi durur |
+| `FireExtinguisher.cpp` | Su, köpük ve toz gerçek bir hüzme gibi görünür, çarptığı yerde sıçrar |
+| `ForestAnimalActor.cpp` | Her hayvan kendi sesini çıkarır. Yanan hayvandaki parlak top yerine küçük gerçek alev |
+| `RescueCatActor.cpp` | Kedi gerçekten miyavlar; önceden insan sesi hızlandırılıyordu |
+| `WildfireWindController.*` | Helikopter sesi eklendi. Su atışından sonra havada kalan koyu lekeler giderildi |
+| `CivilianVictim.cpp`, `ForestAnimalActor.cpp` | Kamera kazazede ve hayvanlara çarpıp sıçramaz |
+| `ElectricPanelActor`, `GasValveActor`, `EmergencyMedKitActor`, `EvacuationZone`, `NavigationArrow`, `CivilianVictim`, `ForestAnimalActor` | Nesnelerin üstünde uçan durum yazıları ve tahliye çemberi kaldırıldı |
+| `Config/DefaultEngine.ini` | Doku belleği 3000 MB oldu; "doku belleği doldu" uyarısı için |
+| `Content/Survival_Character/`, `Content/civilian_girl/` | Doku boyutu üst sınırı 1024 ve 2048 oldu |
+| `Content/M5VFXVOL2/`, `Content/Fire_EXP_Vol01_Free/` | Yeni (Fab, ücretsiz): alev ve patlama efektleri |
+
+Durum: Derlendi ve oyunda ekranda denendi (oyuncu olay yerine taşınarak; yol araçla gidilmedi).
+
+- Beş senaryo: uyanma, giyinme, olay yerindeki alevler ve yeni karakter doğru.
+- Orman: hortum sınırındayken dönme ve yürüme serbest; en arkadaki ateşlerin yanında su sıkarken dönme çalışıyor.
+- Orman kamerası: hayvan ve kazazede düzeltmesinden sonra da kamera karakterin içine giriyordu. Sebep, ateşlerin arasındaki iki kamp çadırıydı. Çadırlar `Lvl_ForestWildfire` içinde arkadaki kayalığın önüne taşındı: (740, 130) yerine (1400, 700) ve (850, -150) yerine (1490, -130). Ardından iki noktada su sıkarak dönüldü, birinde yana ve geri yüründü; kamera mesafesini korudu. Kalan: bazı açılarda ağaç gövdesi görüntünün bir bölümünü kapatıyor.
+- Ses listesi (`au.Debug.SoundWaves 1`): istasyonda yalnızca ortam sesi, olay yerinde yangın, su ve hayvan sesleri. Takılı kalan ses yok.
+- Apartman: balta ve kazazede taşıma. Kedi: direkten inme.
+
+Denenmeyen: hoparlörden kulakla dinleme, kedinin miyavlaması, helikopter su atışının yeni görüntüsü, fabrikadaki patlamanın yeni görüntüsü, su sıkarken aynı anda yürüme.
+
+## 2026-12-24 (21): Hortumla kendi kendine yürüme hatası, yeni itfaiye merkezi
+
+**Hata:** Hortum eldeyken `W` tuşuna bir kez basınca karakter durmadan yürüyor, yön değiştirmiyordu. Dört yürüyüş animasyonunda "root motion" açıktı, animasyon karakteri kendisi itiyordu.
+
+| Dosya | Değişiklik |
+|---|---|
+| `Content/Characters/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_Fwd, Bwd, Left, Right` | `Enable Root Motion` kapatıldı, `Force Root Lock` açık bırakıldı |
+| `Content/FireSimulation/Istasyon/` | Yeni: istasyonun 29 modeli ve 22 malzemesi |
+| `Tools/istasyon/istasyon_modelleri.py`, `Tools/istasyon/fbx/` | Yeni: modelleri üreten Blender programı ve çıktıları |
+| Beş harita | Eski kutu istasyon kaldırıldı, yenisi kondu. Yolun başı yeni kapının önüne alındı |
+| `Lvl_ApartmentFire` | İstasyon, direk, yatak ve araç diğer haritalarla aynı düzene getirildi |
+| `FireGearLockerActor.cpp` | Giyinme dolabı, askıdaki ceket ve oksijen tüpü yeni modelleri kullanır. Camgöbeği ışık yumuşak beyaz oldu |
+| `FireTruckVehicle.cpp` | Apartmanda araç garajdan düz çıkar. Çapraz durduğu için kapı kasasına takılıyordu |
+| `FireMissionManager.cpp`, `MissionPriorityDataAsset.cpp` | "Mavi ışıklı dolap" yazıları "kırmızı kıyafet dolabı" oldu |
+| `Content/SocketAndPivot/FireSafety/` | Yeni (Fab, ücretsiz): hortum dolabı, yangın tüpleri, çıkış levhası |
+
+**Yeni merkez:** Tuğla cephe, İTFAİYE tabelası, açık seksiyonel kapı, yan idare binası ve hortum kulesi. Garajda isimli kıyafet dolapları, kurtarma ekipmanı duvarı, hortum rafı, solunum cihazı rafı, bölge haritası, egzoz hortumu, kompresör ve jeneratör. Üst katta üç yatak, soyunma dolapları, nöbet masası, oturma alanı ve korkuluk. Gerçek basamaklı çelik merdiven üst kata çıkar; eskisi döşemeye çarpıyordu.
+
+Haritaların önceki hali: `Yedek_Haritalar/2026-12-24_istasyon_oncesi/` (apartman hariç dört harita).
+
+Durum: Oyunda denenenler:
+
+- Beş haritada hortum elde `W`, `A`, `S`, `D`: her yöne gidiyor, tuş bırakılınca duruyor. Orman, fabrika ve apartmanda kazazede taşırken de doğru.
+- Yeni istasyonda orman, apartman, kedi ve fabrika: uyanma, giyinme, direkten inme, araca binme, garajdan düz çıkış.
+- Trafik: uyanma, giyinme, direkten inme, merdiven basamaklarında durma.
+
+Kod değişiklikleri derlendi ve oyunda doğrulandı. Denenmeyen: fareyle su sıkarken yürüme.
+
+İstasyondaki yönlendirme ışığı camgöbeğinden sıcak beyaza çevrildi; (22) ile derlendi.
+
+## 2026-12-24 (20): Virajlı yol, gerçekçi daire, duvardan geçmeme, hortum tutuşu, disk temizliği
+
+| Dosya | Değişiklik |
+|---|---|
+| `KavisliYolActor.*` | Yeni: istasyondan caddeye giden virajlı yol. Asfalt, çizgi, korkuluk, lamba, ağaç ve evleri verilen noktalardan üretir |
+| `NavigationArrow.cpp`, `FireMissionManager.*`, `FireSimulationHUD_InGame.cpp` | Araçla yola çıkınca yön okları, ışık sütunu ve hedef işareti kapanır. İstasyonda görünmeye devam eder |
+| `FirefighterCharacter.*`, `FireTruckVehicle.cpp` | İtfaiye aracına binme ve inme tuşu `V` oldu. `E` yalnızca kazazede, kapı, şalter ve vana içindir |
+| `CivilianVictim.*` | Taşınan kazazede duvardan geçmez, kapıda itfaiyecinin arkasına geçer. Yürürken ayakları zemini izler |
+| `FirefighterCharacter.*` | Hortum duvardan geçmez, oyuncunun geçtiği kapılardan dolanır. Lans iki elin arasında durur, durma ve yürüme için iki elle tutuş hareketi var. Su sıkarken gövde nişan yönüne döner |
+| `FirefighterCharacter.*`, `FireStationPole.cpp` | Kamera gövdenin içine girince gövde gizlenir. Direkten inerken kamera karakterin arkasında kalır. Kazazede taşırken kamera geri açılır |
+| `MissionPriorityDataAsset.cpp` ve menü yazıları | Yön oku anlatan ipuçları ve eski tuş düzeltildi |
+| `Content/FireSimulation/Ev/` | Yeni: dairenin duvar, parke, fayans, tavan ve perde malzemeleri |
+| `TEMIZLE.bat`, `Tools/temizlik/` | Hiçbir harita ve kodun kullanmadığı 3.081 paket dosyasını (yaklaşık 7,4 GB) onayla siler, sonra oyunu derleyip açar |
+
+**Apartman haritası (kaydedildi):** 34 basit mobilya kaldırıldı. Yerine `Modern_House_V1` paketinden salon, mutfak, yemek masası, yatak odası, banyo, kapı, pencere ve perde kondu. Koridorun iki ucu duvarla kapatıldı, süpürgelik eklendi. Kazazedeler masa ve yatağın üstünden boş zemine alındı. Mutfak yangını ocağa, yatak odası yangını komodine taşındı.
+
+**Proje neden 25 GB:** `Content` 21,8 GB. En büyük pay 4K dokulu Fab paketlerinde: `Modern_House_V1` 8,1 GB, `Mega_Street_Props_Pack` 2,6 GB, `Factory_Pack_V1` 2,1 GB. Derleme önbelleği (`Intermediate`) 3,3 GB; silinirse her derlemede geri gelir.
+
+**Beş harita (kaydedildi, dördünün yedeği `Yedek_Haritalar/2026-12-24_yol_oncesi/`):** İstasyon, itfaiye aracı ve direk 218 m geriye, 60 m yana taşındı. Araya yaklaşık 300 m virajlı yol (`Kavisli_Yol`) kondu. Eski yön okları haritalardan silindi. `Content/FireSimulation/Yol/` içinde çim ve toprak malzemesi var. Görev süreleri değişmedi.
+
+**Temizlik sonucu:** 3.081 dosya silindi, 7,2 GB boşaldı.
+
+**İlk denemeden sonra düzeltilenler (derlendi, oyunda doğrulandı):**
+
+| Dosya | Değişiklik |
+|---|---|
+| `CivilianVictim.cpp` | Kazazede zemini ararken tavanın üstünden başlamıyor. Apartmanda çatıya çıkıyordu |
+| `FireTruckVehicle.*` | Garajdayken araç kamerası üst katta kalmıyor, tavanın altına iniyor |
+| `FireSimulationHUD_InGame.cpp` | `V` tuşu da sarı tuş simgesiyle görünüyor |
+
+**Son denemede haritalarda düzeltilenler (kaydedildi):**
+
+| Harita | Değişiklik |
+|---|---|
+| Beş harita | Çevredeki arazi 2 km genişliğe çıkarıldı. Ufukta siyah şerit görünüyordu. Yeni malzemeler: `Yol/MI_YolCimGenis`, `Yol/MI_YolToprakGenis` |
+| `Lvl_ForestWildfire` | İki kazazede kamp çadırlarının üstünde duruyordu, yanlarındaki boş zemine alındı |
+
+Durum: İki derleme de başarılı. Apartmanda oyunda denenenler:
+
+- `V` ile araca binme ve inme, araçla çıkınca yön oklarının kapanması.
+- Direkten inerken kameranın karakterin arkasında kalması.
+- Hortumun giriş kapısından ve mutfak boşluğundan dolanması, duvardan geçmemesi. İki elle tutuş.
+- Taşınan kazazedenin mutfağa duvardan değil boşluktan geçmesi.
+
+Beş haritanın hepsinde denenenler:
+
+- Yataktan kalkma, kıyafet giyme, `V` ile araca binme.
+- Virajlı yolu otomatik sürüşle, tam gazda baştan sona geçme. Süre 29-33 saniye. Araç takılmadı.
+- Kazazedelerin yerde durması (kedi görevinde kazazede yok).
+
+Denenmeyenler: klavyeyle sürüş, su sıkarken yan yürüyüş, balta savurma, kaza aracından çıkarıp sedyeye taşıma, görevlerin baştan sona oynanışı.
+
+Not: Orman ve apartman haritalarında Unreal düşük bellek uyarısı verdi.
+
+## 2026-12-24 (19): Olay yerine varmadan durum kötüleşmiyor, temizlik betiği
+
+| Dosya | Değişiklik |
+|---|---|
+| `FireMissionManager.*` | Bina sağlamlığı ve varil basıncı, oyuncu olay yerine varınca değişmeye başlar. Yeni `HasPlayerReachedScene` |
+| `CivilianVictim.cpp` | Kazazedenin sağlığı ve bilinci, oyuncu varana kadar düşmez |
+| `FireActor.cpp` | Yangın, oyuncu varana kadar yeni eşyalara sıçramaz |
+| `TEMIZLE.bat` | Yeni: önbellekleri ve kullanılmayan dosyaları tek tek onay alarak siler |
+
+Temizlikte silinenler: Visual Studio önbelleği, eski derleme yamaları, çökme raporları, eski günlükler, deneme betikleri, içeri aktarılmış modellerin ham dosyaları (`ImportedAssets/Source`) ve kullanılmayan `Emergency_Stretcher` ile `UI_SFX_Free_Pack` paketleri. Menü sesleri `UI/Menu/Sesler` içinde durur, etkilenmedi.
+
+Durum: Derlendi. Oyunda denenenler:
+
+- Apartman: istasyonda 68 saniye geçti, iki kazazedenin sağlığı ve bina sağlamlığı %100 kaldı. Olay yerine varınca düşmeye başladı.
+- Fabrika: istasyonda 60 saniye sonra aynı değerler %100.
+- Apartman: iki kazazede aynı görevde iki ayrı sedyeye yattı.
+- Altı harita temizlikten sonra açıldı. Silinen dosyalarla ilgili hata çıkmadı.
+
+Denenmeyenler: kaza aracından çıkarıp sedyeye taşıma, balta savurma, yangının varıştan önce sıçramaması.
+
+Bilinen sorun: Fabrika paketindeki `T_G_a_s` dokusu eksik. Temizlik betiği bu dosyaya dokunmaz.
+
+## 2026-12-24 (18): Yatakta uyuma, yataktan kalkma ve gerçek ambulans
+
+| Dosya | Değişiklik |
+|---|---|
+| `Content/FireSimulation/Animations/AS_YatakUyku_*`, `AS_YatakKalkis_*` | Yeni: nefes alarak uyuma ve yataktan kalkma. Gözünü ovuşturur, doğrulur, kenara oturur, ayağa kalkar. Sol ve sağ sürümü var |
+| `FirefighterCharacter.*` | Oyuncu artık yatakta bu hareketlerle yatar ve kalkar. Yatağın boş tarafını oyun kendisi seçer. Kod ortak olduğu için bütün senaryolarda geçerlidir |
+| `AmbulanceActor.*` | Yeni: 112 ambulansı, yanıp sönen mavi lambalar ve tekerlekli sedyeler |
+| `CivilianVictim.*` | Kazazede ambulans alanına gelince boş sedyeye yürür, kenarına oturur ve uzanır. Boş sedye yoksa eskisi gibi yere yatar |
+| `Content/FireSimulation/Models/Ambulans/` | Yeni: ambulansın 112 kaplaması ve sedyenin malzemesi |
+| `Tools/ambulans/ambulans_kaplama.py` | Yeni: kaplama resimlerini üreten program |
+| `AS_Itfaiyeci_Giyinme`, `AS_Itfaiyeci_BaltaVurma`, `AS_Kazazede_AracKoltuk` | Sağ el ters dönüyordu, düzeltildi. Yatak hareketlerinde sağ ayak da aynı şekilde düzeltildi |
+
+**Haritalar (kaydedildi, yedekler `Yedek_Haritalar/2026-12-24/`)**
+
+| Harita | Değişiklik |
+|---|---|
+| Beş senaryo | `Ambulans_112` eklendi. Sedye sayısı: orman 2, apartman 2, fabrika 2, kaza 1, kedi 1 (dekor) |
+| Orman, apartman, kaza, fabrika | Tahliye alanı sedyelerin önüne taşındı. Yoldaki koni ve yangın musluğu kenara alındı |
+| Beş senaryo | İstasyondaki yatak, gerçekçi `SM_Bed` modeliyle değişti. Dört haritada eski yatak duvara gömülüydü |
+| Apartman | İstasyondaki dev masa normal boya indi |
+
+Durum: Derlendi. Oyunda denenenler:
+
+- Yatakta uyuma beş senaryoda görüntüyle doğrulandı. Yataktan kalkma kaza, kedi, apartman ve fabrikada çalıştı.
+- Sedyeye yatma orman, apartman ve fabrikada birer kazazedeyle çalıştı, çökme olmadı.
+- Balta elde görünüyor.
+
+Denenmeyenler: iki kazazedenin aynı görevde iki sedyeye yatması, kaza aracından çıkarıp sedyeye taşıma, balta savurma.
+
+Bilinen sorun: Kazazedelerin sağlığı ve bina sağlamlığı, oyuncu daha istasyondayken düşmeye başlıyor. (19) numaralı kayıtta düzeltildi.
+
+## 2026-12-24 (17): Çökme ve açılış uyarısı düzeltildi
+
+| Dosya | Değişiklik |
+|---|---|
+| `CivilianVictim.cpp` | Kazazede ambulans alanına taşınınca oyun çöküyordu. Alan, kazazedeyi hareketin ortasında kurtarılmış sayıp itfaiyeci bağlantısını siliyordu; kod bağlantıyı bir satır sonra yine kullanıyordu. Artık önce bağlantı kontrol edilir |
+| `Config/DefaultGame.ini` | Açılıştaki `GameFeatureData` uyarısının istediği kayıt eklendi |
+
+Durum: Derleme ve oyun içi test bekliyor.
+
+## 2026-12-24 (16): Sesler, araç içindeki kazazede ve gerçekçi hareketler
+
+**Sesler**
+
+| Dosya | Değişiklik |
+|---|---|
+| `Content/FireSimulation/Audio/Truck_Siren.wav` | Yeniden üretildi. Eski dosya diğer seslerden 2,5-3 kat yüksek ve cızırtılıydı |
+| `Content/FireSimulation/Audio/Station_Alarm.wav` | Yeniden üretildi: yumuşak iki tonlu istasyon uyarısı |
+| `Content/FireSimulation/Audio/Gear_*.wav` | Yeni: kumaş, fermuar ve toka sesleri |
+| `Content/FireSimulation/Audio/generate_audio_v2.py` | Yeni: bu sesleri üreten program |
+| `FireTruckVehicle.*` | Siren araca binince değil, araç istasyondan 15 m uzaklaşınca açılır. Olay yerine yaklaşınca susar, ışıkları yanar. Araç artık diğer seslerin düzeyini bozmaz |
+| `ScenarioIntroDirector.cpp` | Tanıtım sırasında siren çalmaz |
+| `EvacuationZone.cpp` | Park halindeki ambulansın sireni kaldırıldı. Görevin başından beri sürekli çalıyordu |
+| `FireMissionManager.cpp`, `FireStationPole.cpp` | İstasyon alarmı ve telsiz kısıldı |
+
+**Kaza senaryosu**
+
+| Dosya | Değişiklik |
+|---|---|
+| `Scenarios/TrappedVehicleActor.*`, `CivilianVictim.*` | Kazazede sürücü koltuğunda, direksiyona yığılmış baygın oturur. Kapı kesilmeden çıkarılamaz. Sonra `E` ile kapı dışına çekilip kaldırılır |
+
+**Hareketler**
+
+| Hareket | Dosya |
+|---|---|
+| Ekipman giyme (8 sn): ceket, fermuar, tüp, kemer, kask, çene kayışı. Tüp ve kask elde görünür | `FireGearLockerActor.*`, `AS_Itfaiyeci_Giyinme` |
+| Kapı tekmeleme: `E` basılı, 3 tekme. Kapı her tekmede sarsılır, sonuncuda savrulur | `BreachDoorActor.*` |
+| Balta savurma: balta artık elde görünür, darbe balta inince işlenir | `FirefighterCharacter.*`, `AS_Itfaiyeci_BaltaVurma` |
+| Kazazedenin yarı bilinçsiz, sendeleyen yürüyüşü | `CivilianVictim.*` |
+| Kazazedeyi yerden kaldırma ve yere yatırma. İtfaiyeci eğilir, kazazede diz çöküp uzanır | `CivilianVictim.*`, `FirefighterCharacter.*` |
+| Hidrolik kesici, takoz ve akü işinde eğilerek çalışma | `TrappedVehicleActor.cpp` |
+
+- Yeni sınıf `VictimAnimInstance`: kazazede hareketlerini yumuşak geçişle birbirine bağlar.
+- Yeni klasör `Content/FireSimulation/Animations/`: `AS_` dosyaları animasyon, `LS_` dosyaları düzenlenebilir kaynak.
+- Kazazede taşırken yürüme hızı 300'den 150 cm/sn'ye indi.
+- Hareket bitene kadar yürüme ve etkileşim kilitlidir.
+- Baltanın menzili düzeltildi. Menzil kameradan ölçüldüğü için balta hedefe yetişmiyordu.
+- Kazazede yere tam yerleşince kurtarılmış sayılır.
+
+Durum: Hareketler editörde, bizim karakterlerin üstünde görüntüyle kontrol edildi. Kod derlenmedi ve oyunda denenmedi.
+
+## 2026-12-23 (15): Senaryolara gerçekçi modeller
+
+Beş senaryo tek tek incelendi. Küp, koni ve küreden yapılmış görünümlerin yerine Fab'daki ücretsiz modeller kondu.
+
+**Haritalar (kaydedildi)**
+
+| Harita | Değişiklik |
+|---|---|
+| `Lvl_ForestWildfire` | Havada duran kutu "dağ" silindi, yerine 12 kayalık kondu. Koni çadırların yerine 2 gerçek çadır. 230 bitki, taşlı dere kenarı ve su malzemesi |
+| `Lvl_CatRescue` | Ağacın içine giren ev 10 m geri alındı. Kedinin sahibi ve bir komşu, 3 park etmiş araç, evlere ışık, 90 bitki. Kedinin dalına ağaç kabuğu dokusu |
+| `Lvl_ApartmentFire` | Tek katlı kutunun dışına 4 katlı apartman cephesi, balkon ve çatı eklendi. Dairenin içi ve pencereleri aynı. 4 komşu bina, çöp konteyneri, asfalt zemin |
+| `Lvl_TrafficAccident` | Kaza yapan araçlar gerçek otomobil oldu. Arkada 6 araçlık kuyruk, emniyet şeridinde 1 araç, eksik lamba ışıkları |
+| `Lvl_ChemicalFactory` | Düz duvarların yerine pencereli sanayi duvarları, çelik çatı makasları ve beton zemin. Raf, kutu, masa, kontrol kutusu. Eski duvar kutuları görünmez, çarpışma için duruyor |
+
+**Kod**
+
+| Dosya | Değişiklik |
+|---|---|
+| `Scenarios/ForestAnimalActor.*` | Animasyonlu erkek ve dişi geyik, tilki, karga. Gerçekçi tavşan bulunamadı: tavşanın yerini yavru geyik aldı. Karga durunca yere konar |
+| `Scenarios/RescueCatActor.*` | Beton heykel yerine yürüyen gerçek kedi modeli |
+| `CivilianVictim.*` | Robot manken yerine kadın ve erkek sivil |
+| `AITrafficVehicleActor.cpp` | Kutu araba yerine 4 otomobil modelinden biri |
+| `Scenarios/TrappedVehicleActor.*` | Sıkışan sürücünün aracı gerçek otomobil |
+| `Scenarios/WildfireWindController.*` | Kutu helikopter yerine rotoru dönen helikopter |
+| `FirefighterCharacter.cpp` | Küre kask yerine gerçek itfaiyeci kaskı |
+
+- Her değişiklikte eski görünüm yedek olarak kodda durur. Fab paketi yoksa oyun onu kullanır.
+- Yeni malzemeler: `Content/FireSimulation/Models/Kedi/`, `Content/FireSimulation/Models/Kask/`.
+- Haritaların eski hali: `Yedek_Haritalar/2026-12-23/`. Apartman haritasının eski hali GitHub'dadır.
+- Yeni Fab paketleri `.gitignore` dosyasına eklendi, GitHub'a gitmez.
+
+Durum: Haritalar editörde görüntüyle kontrol edildi. Kod derlenmedi ve oyunda denenmedi.
+
+## 2026-12-23 (14): Gerçekçi duman ve yanık izi
+
+| Dosya | Değişiklik |
+|---|---|
+| `Content/FireSimulation/VFX/DumanYanik/` | Yeni: `T_Duman_8x8`, `T_YanikIzi`, `M_Duman`, `M_YanikIzi`, `NS_Duman` |
+| `FireActor.cpp`, `.h` | Kapalı duran duman ve yanık izi yeni efektlerle açıldı. Yeni `UpdateSmoke` işlevi |
+| `FirefighterCharacter.cpp` | Yanık izi oyuncunun üstüne çıkmaz |
+| `FireSimulationHUD_InGame.cpp` | Telsiz kutusunda iki kez yazan "[TELSİZ]" kaldırıldı |
+| `Tools/duman_yanik/` | Yeni: resimleri üreten programlar |
+| `NASIL_YAPILDI.md` | Yeni: oyunun parçaları ne ile ve nasıl yapıldı |
+
+- Duman yangının büyüklüğüne, yanan maddeye, rüzgâra ve odaya göre değişir. Ayrıntı `NASIL_YAPILDI.md` içinde.
+- Yanık izi yangınla büyür ve söndükten sonra kalır.
+
+Durum: Duman efekti orman haritasında editörde denendi, görünüyor. Koda bağlı hali derlenmedi ve oyunda denenmedi.
+
+Editörde ayrıca görüldü: yeni oyun içi ekran çalışıyor ve Türkçe harfler doğru.
+
+## 2026-12-23 (13): Görev sonu ekranları yenilendi
+
+| Dosya | Değişiklik |
+|---|---|
+| `FireSimulationHUD_InGame.cpp` | Yeni `DrawMissionEndScreen`: başarı ve başarısızlık aynı düzeni kullanır, renkler ana menüyle aynı |
+| `FireSimulationHUD.cpp`, `.h` | Eski `DrawCenteredVictoryScreen` ve `DrawCenteredDefeatScreen` silindi |
+| `FireMissionManager.cpp` | Başarısızlık nedenleri kısa ve Türkçe harflerle yazıldı |
+
+- Solda sonuçlar: süre, varış, yangın, sivil, hayvan, kedi, sürücü, elektrik, gaz, su. Yalnızca o görevde olanlar görünür.
+- Sağda puan, derece, en iyi puan ve yapılan hatalar.
+- Düğmeler: Ana menü, Tekrar oyna, Oyundan çık. Başarı ekranına "Tekrar oyna" eklendi.
+- Tuşlar: `R` tekrar oynar, `ESC` ana menüye döner. `Enter` başarıda menüye döner, başarısızlıkta görevi yeniden başlatır.
+- Zorluk ve ipucu sayısı gösterilmiyor.
+
+Durum: Derlenmedi ve oyunda denenmedi.
+
 ## 2026-12-23 (12): Geri bildirim yazıları kalktı, oyun içi ekran yenilendi
 
 Kullanıcı "yangın sıçradı", "koluna girildi", "tahliye başarılı" gibi yazıların kalkmasını istedi. Sonra oyun içi ekran adımına geçildi.

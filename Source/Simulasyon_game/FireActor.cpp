@@ -8,6 +8,7 @@
 #include "FlammableComponent.h"
 #include "FireExtinguisher.h"
 #include "FireAudioHelper.h"
+#include "Scenarios/WildfireWindController.h"
 #include "EngineUtils.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -62,11 +63,11 @@ AFireActor::AFireActor()
 	SparksNiagaraComponent->SetupAttachment(RootComponent);
 	SparksNiagaraComponent->bAutoActivate = true;
 
-	// 3. Tavanda biriken siyah sprite dumanı kaldırıldı (devre dışı)
+	// 3. Yangın dumanı (NS_Duman): miktarı, rengi ve yönü UpdateSmoke içinde ayarlanır
 	SmokeNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("SmokeNiagaraComponent"));
 	SmokeNiagaraComponent->SetupAttachment(RootComponent);
+	SmokeNiagaraComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 90.0f));
 	SmokeNiagaraComponent->bAutoActivate = false;
-	SmokeNiagaraComponent->SetVisibility(false);
 
 	// 4. Su sıcak aleve değince yükselen beyaz sıcak buhar patlaması (Steam Conversion)
 	SteamNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("SteamNiagaraComponent"));
@@ -82,15 +83,13 @@ AFireActor::AFireActor()
 	SmolderNiagaraComponent->SetRelativeScale3D(FVector(0.65f));
 	SmolderNiagaraComponent->bAutoActivate = false;
 
-	// 6. Zemin yanık izi decali kaldırıldı (odadaki siyah kare görünümünü önlemek için devre dışı)
+	// 6. Zemin yanık izi (M_YanikIzi). Dokunun kenarı tamamen saydamdır, kare görünmez
 	ScorchEmberDecal = CreateDefaultSubobject<UDecalComponent>(TEXT("ScorchEmberDecal"));
 	ScorchEmberDecal->SetupAttachment(RootComponent);
 	ScorchEmberDecal->SetRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
 	ScorchEmberDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
-	ScorchEmberDecal->DecalSize = FVector(65.0f, 145.0f, 145.0f);
+	ScorchEmberDecal->DecalSize = FVector(45.0f, 180.0f, 180.0f);
 	ScorchEmberDecal->SetFadeScreenSize(0.001f);
-	ScorchEmberDecal->SetVisibility(false);
-	ScorchEmberDecal->SetHiddenInGame(true);
 
 	// Dinamik alev ışığı (Fiziksel Candelas, gerçekçi gölge, sıcak turuncu-altın duvar aydınlatması)
 	FireLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FireLight"));
@@ -192,19 +191,34 @@ void AFireActor::InitializeNiagaraSystems()
 		}
 		if (!FlameNiagaraAsset)
 		{
-			FlameNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Flame.NS_Fire_Flame"));
+			// Gerçek alev görüntülerinden üretilmiş alevler; yan yana ateşler birbirinin kopyası gibi durmasın
+			static const TCHAR* FlamePaths[] = {
+				TEXT("/Game/M5VFXVOL2/Niagara/Reference/Fireloop/2_Nbonefire3_pt.2_Nbonefire3_pt"),
+				TEXT("/Game/M5VFXVOL2/Niagara/Reference/Fireloop/2_Nbonefire_pt.2_Nbonefire_pt"),
+				TEXT("/Game/M5VFXVOL2/Niagara/Reference/Fireloop/4_NbigfireB_pt.4_NbigfireB_pt") };
+			FlameNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, FlamePaths[FMath::RandRange(0, 2)]);
+			if (!FlameNiagaraAsset)
+			{
+				FlameNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Flame.NS_Fire_Flame"));
+			}
+			FlameSizeVariation = FMath::FRandRange(0.88f, 1.15f);
 		}
 	}
 
 	// İkincil alev katmanı: siyah duman üreten Grid2D_Gas_SmokeFire yerine temiz alev varlığı kullanılır
 	if (!FarLODFlameAsset)
 	{
-		FarLODFlameAsset = FlameNiagaraAsset;
+		// Yerde yayılan alçak alev dilleri
+		FarLODFlameAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/M5VFXVOL2/Niagara/Reference/Fireloop/2_Nbonefire2_pt.2_Nbonefire2_pt"));
+		if (!FarLODFlameAsset)
+		{
+			FarLODFlameAsset = FlameNiagaraAsset;
+		}
 	}
 
 	if (!SparksNiagaraAsset)
 	{
-		SparksNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Sparks.NS_Fire_Sparks"));
+		SparksNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Kivilcim.NS_Kivilcim"));
 	}
 
 	if (FireNiagaraComponent && FlameNiagaraAsset)
@@ -227,12 +241,14 @@ void AFireActor::InitializeNiagaraSystems()
 		SparksNiagaraComponent->Activate(true);
 	}
 
-	if (SmokeNiagaraComponent)
+	if (!SmokeNiagaraAsset)
 	{
-		SmokeNiagaraComponent->DeactivateImmediate();
-		SmokeNiagaraComponent->SetAsset(nullptr);
-		SmokeNiagaraComponent->SetVisibility(false);
-		SmokeNiagaraComponent->SetHiddenInGame(true);
+		SmokeNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Duman.NS_Duman"));
+	}
+	if (SmokeNiagaraComponent && SmokeNiagaraAsset)
+	{
+		SmokeNiagaraComponent->SetAsset(SmokeNiagaraAsset);
+		SmokeNiagaraComponent->Activate(true);
 	}
 
 	// Buhar, köz dumanı ve kalıcı 2D gaz dumanı (Backdraft Grid2D) parçacıkları kaldırıldı
@@ -278,10 +294,21 @@ void AFireActor::InitializeNiagaraSystems()
 
 	if (ScorchEmberDecal)
 	{
-		ScorchEmberDecal->SetDecalMaterial(nullptr);
-		ScorchEmberDecal->SetVisibility(false);
-		ScorchEmberDecal->SetHiddenInGame(true);
-		ScorchDecalDynMat = nullptr;
+		if (UMaterialInterface* ScorchMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/M_YanikIzi.M_YanikIzi")))
+		{
+			ScorchDecalDynMat = UMaterialInstanceDynamic::Create(ScorchMat, this);
+			ScorchDecalDynMat->SetScalarParameterValue(TEXT("Yanik"), 0.0f);
+			ScorchEmberDecal->SetDecalMaterial(ScorchDecalDynMat);
+			// Her iz farklı yönde ve boyda olsun
+			ScorchEmberDecal->SetRelativeRotation(FRotator(-90.0f, 0.0f, FMath::FRandRange(0.0f, 360.0f)));
+			const float ScorchSize = FMath::FRandRange(150.0f, 210.0f);
+			ScorchEmberDecal->DecalSize = FVector(45.0f, ScorchSize, ScorchSize);
+			ScorchEmberDecal->MarkRenderStateDirty();
+		}
+		else
+		{
+			ScorchEmberDecal->SetVisibility(false);
+		}
 	}
 
 	if (FireLight)
@@ -312,6 +339,7 @@ void AFireActor::DetectCeilingHeight()
 	{
 		// Tavanın 25 cm altına birikme yüksekliğini ayarla
 		DetectedCeilingOffset = FMath::Clamp(HitResult.Distance + 5.0f, 90.0f, 550.0f);
+		bHasCeiling = true;
 	}
 }
 
@@ -355,7 +383,11 @@ void AFireActor::Tick(float DeltaTime)
 			HeatSpreadTimer += DeltaTime;
 			if (HeatSpreadTimer >= 0.25f)
 			{
-				TransferHeatToNearbyFlammables(HeatSpreadTimer);
+				// Yangın, oyuncu olay yerine varana kadar yeni eşyalara sıçramaz
+				if (AFireMissionManager::HasPlayerReachedScene(GetWorld()))
+				{
+					TransferHeatToNearbyFlammables(HeatSpreadTimer);
+				}
 				HeatSpreadTimer = 0.0f;
 			}
 		}
@@ -367,27 +399,6 @@ void AFireActor::Tick(float DeltaTime)
 	if (bShowDebugVisuals)
 	{
 		DrawOptionalDebugVisuals(DeltaTime, DistToPlayer);
-	}
-	else if (GetWorld() && DistToPlayer < 380.0f)
-	{
-		// Sadece oyuncu yaklaştığında minimal evre ve şiddet bilgisi
-		if (FireState == EFireState::Active || FireState == EFireState::Extinguishing)
-		{
-			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 115.0f),
-				FString::Printf(TEXT("[YANGIN] %s | %%%.0f | %.0f C"), *GetStageDisplayName(), CurrentIntensity, TemperatureCelsius),
-				nullptr, FColor::Orange, 0.05f, false, 0.8f);
-		}
-		else if (FireState == EFireState::Smoldering)
-		{
-			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 75.0f),
-				FString::Printf(TEXT("[KOZ SOGUTMA] %.0f C (Su/Kopuk sik!)"), EmberHeatCelsius),
-				nullptr, FColor(255, 130, 35), 0.05f, false, 0.85f);
-		}
-		else if (FireState == EFireState::Extinguished)
-		{
-			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 35.0f),
-				TEXT("[OK] Sonduruldu & Sogutuldu"), nullptr, FColor(60, 240, 120), 0.05f, false, 0.75f);
-		}
 	}
 }
 
@@ -607,13 +618,29 @@ void AFireActor::UpdateDynamicAudio(float DeltaTime, float DistToPlayer)
 	{
 		if (FireAudio && FireAudio->IsPlaying())
 		{
-			FireAudio->SetVolumeMultiplier(0.0f);
+			FireAudio->Stop();
 		}
 		if (CrackleAudio && CrackleAudio->IsPlaying())
 		{
-			CrackleAudio->SetVolumeMultiplier(0.0f);
+			CrackleAudio->Stop();
 		}
 		return;
+	}
+
+	// Yan yana yanan ateşler üst üste binip gürültü yapmasın
+	CrowdTimer -= DeltaTime;
+	if (CrowdTimer <= 0.0f)
+	{
+		CrowdTimer = 1.5f;
+		int32 Neighbours = 0;
+		for (TActorIterator<AFireActor> It(GetWorld()); It; ++It)
+		{
+			if (*It != this && It->FireState != EFireState::Extinguished && FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) < FMath::Square(900.0f))
+			{
+				++Neighbours;
+			}
+		}
+		CrowdVolume = 1.0f / FMath::Sqrt(1.0f + Neighbours);
 	}
 
 	const float Ratio = GetIntensityRatio();
@@ -650,7 +677,7 @@ void AFireActor::UpdateDynamicAudio(float DeltaTime, float DistToPlayer)
 	// Katman 1: Sıcak yangın uğultusu (3D attenuation + occlusion motor tarafından uygulanır)
 	if (FireAudio)
 	{
-		FireAudio->SetVolumeMultiplier(FMath::Max(0.12f, Ratio) * RumbleStageMult * RumbleLayerVolume * MasterEff);
+		FireAudio->SetVolumeMultiplier(FMath::Max(0.12f, Ratio) * RumbleStageMult * RumbleLayerVolume * CrowdVolume * MasterEff);
 		FireAudio->SetPitchMultiplier(FMath::Clamp(StagePitch + PitchSeedOffset, 0.75f, 1.35f));
 		if (!FireAudio->IsPlaying())
 		{
@@ -661,7 +688,7 @@ void AFireActor::UpdateDynamicAudio(float DeltaTime, float DistToPlayer)
 	// Katman 2: Parlak ahşap/kor çıtırtısı
 	if (CrackleAudio)
 	{
-		CrackleAudio->SetVolumeMultiplier(FMath::Max(0.18f, Ratio) * CrackleStageMult * CrackleLayerVolume * MasterEff);
+		CrackleAudio->SetVolumeMultiplier(FMath::Max(0.18f, Ratio) * CrackleStageMult * CrackleLayerVolume * CrowdVolume * MasterEff);
 		CrackleAudio->SetPitchMultiplier(FMath::Clamp(1.0f + PitchSeedOffset * 1.4f + FMath::Sin(FlickerTime * 0.25f) * 0.04f, 0.85f, 1.25f));
 		if (!CrackleAudio->IsPlaying())
 		{
@@ -677,10 +704,10 @@ void AFireActor::UpdateDynamicAudio(float DeltaTime, float DistToPlayer)
 		{
 			PopBurstTimer = FMath::FRandRange(PopBurstMinInterval, PopBurstMaxInterval) / FMath::Max(0.5f, Ratio);
 			const bool bUseWhoosh = (FireStage == EFireStage::FullyDeveloped && FMath::FRand() < 0.35f);
-			USoundWaveProcedural* BurstSound = bUseWhoosh ? UFireAudioHelper::GetFireWhooshSound() : UFireAudioHelper::GetFirePopSound();
+			USoundWave* BurstSound = bUseWhoosh ? UFireAudioHelper::GetFireWhooshSound() : UFireAudioHelper::GetFirePopSound();
 			if (BurstSound && GetWorld())
 			{
-				const float BurstVol = FMath::FRandRange(0.45f, 0.85f) * Ratio * MasterEff;
+				const float BurstVol = FMath::FRandRange(0.25f, 0.5f) * Ratio * CrowdVolume * MasterEff;
 				const float BurstPitch = FMath::FRandRange(0.86f, 1.18f);
 				UGameplayStatics::PlaySoundAtLocation(this, BurstSound, GetActorLocation() + FVector(0.0f, 0.0f, 40.0f), BurstVol, BurstPitch);
 			}
@@ -692,7 +719,6 @@ void AFireActor::UpdateNiagaraParameters(float DistToPlayer)
 {
 	const float Ratio = GetIntensityRatio();
 	const float FlameScale = FMath::Lerp(0.35f, 1.85f, Ratio);
-	const float SmokeDensity = GetSmokeVisibilityFactor() * SmokeDensityMultiplier;
 
 	// Performans LOD: Oyuncu çok uzaktayken (ör. itfaiye istasyonunda/yoldayken) Niagara simülasyonunu hafiflet
 	const bool bCulled = (DistToPlayer > LODCullDistance);
@@ -705,18 +731,18 @@ void AFireActor::UpdateNiagaraParameters(float DistToPlayer)
 		{
 			FireNiagaraComponent->SetVariableFloat(TEXT("FireIntensity"), Ratio);
 			FireNiagaraComponent->SetVariableFloat(TEXT("FlameScale"), FlameScale);
-			FireNiagaraComponent->SetRelativeScale3D(FVector(FMath::Lerp(0.75f, 1.85f, Ratio)));
+			FireNiagaraComponent->SetRelativeScale3D(FVector(FMath::Lerp(0.45f, 1.3f, Ratio) * FlameSizeVariation));
 		}
 	}
 
 	if (SecondaryFlameNiagaraComponent)
 	{
-		const bool bShowSecondary = (!bCulled && !bMidLOD && Ratio > 0.25f);
+		const bool bShowSecondary = (!bCulled && !bMidLOD);
 		SecondaryFlameNiagaraComponent->SetVisibility(bShowSecondary);
 		if (bShowSecondary)
 		{
 			SecondaryFlameNiagaraComponent->SetRelativeRotation(FRotator(0.0f, 45.0f, 0.0f));
-			SecondaryFlameNiagaraComponent->SetRelativeScale3D(FVector(FMath::Lerp(0.32f, 0.58f, Ratio)));
+			SecondaryFlameNiagaraComponent->SetRelativeScale3D(FVector(FMath::Lerp(0.6f, 1.6f, Ratio)));
 		}
 	}
 
@@ -727,16 +753,99 @@ void AFireActor::UpdateNiagaraParameters(float DistToPlayer)
 		if (bShowSparks)
 		{
 			const float SparkMultiplier = (FireStage == EFireStage::FullyDeveloped) ? 1.6f : (FireStage == EFireStage::Incipient ? 0.4f : 1.0f);
-			SparksNiagaraComponent->SetVariableFloat(TEXT("FireIntensity"), Ratio * SparkMultiplier);
+			SparksNiagaraComponent->SetVariableFloat(TEXT("DumanHizi"), 14.0f * Ratio * SparkMultiplier);
 			SparksNiagaraComponent->SetRelativeScale3D(FVector(FMath::Lerp(0.5f, 1.5f, Ratio)));
 		}
 	}
 
-	if (SmokeNiagaraComponent)
+}
+
+void AFireActor::UpdateSmoke(float DeltaTime, float DistToPlayer)
+{
+	// Duman yavaş değişir; saniyede dört güncelleme yeter
+	SmokeTimer -= DeltaTime;
+	if (SmokeTimer > 0.0f || !SmokeNiagaraComponent || !SmokeNiagaraAsset || FireState == EFireState::Extinguished)
 	{
-		SmokeNiagaraComponent->DeactivateImmediate();
-		SmokeNiagaraComponent->SetVisibility(false);
-		SmokeNiagaraComponent->SetHiddenInGame(true);
+		return;
+	}
+	SmokeTimer = 0.25f;
+
+	// Duman yangından daha uzaktan görünür. Termal kamera dumanın arkasını gösterir
+	const AFirefighterCharacter* Firefighter = Cast<AFirefighterCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0));
+	const bool bThermal = Firefighter && Firefighter->bIsThermalVisionActive;
+	const bool bVisible = !bThermal && DistToPlayer < 14000.0f;
+	SmokeNiagaraComponent->SetVisibility(bVisible);
+	if (!bVisible)
+	{
+		return;
+	}
+
+	// Rüzgâr yalnızca açık alanda (orman) etkilidir
+	if (!bSearchedWind)
+	{
+		bSearchedWind = true;
+		for (TActorIterator<AWildfireWindController> It(GetWorld()); It; ++It)
+		{
+			WindController = *It;
+			break;
+		}
+	}
+	const bool bIndoor = bHasCeiling && DetectedCeilingOffset < 420.0f && !WindController.IsValid();
+	FVector Force(0.0f, 0.0f, 95.0f);
+	if (WindController.IsValid())
+	{
+		Force += WindController->WindDirection.GetSafeNormal2D() * FMath::Min(WindController->CurrentWindSpeedKmH * 1.5f, 110.0f);
+	}
+
+	const float Ratio = GetIntensityRatio();
+	float Rate = FMath::Lerp(1.5f, 6.5f, Ratio);
+	float Alpha = FMath::Lerp(0.45f, 0.85f, Ratio);
+
+	// Odun açık gri, plastik ve sıvı yakıt koyu duman çıkarır
+	const float Dark = (FireClass == EFireClass::ClassB_Liquid) ? 1.0f : FMath::Clamp(SmokeDensityMultiplier - 1.0f, 0.0f, 1.0f);
+	FLinearColor Color = FMath::Lerp(FLinearColor(0.40f, 0.37f, 0.34f), FLinearColor(0.13f, 0.12f, 0.11f), Dark);
+
+	if (SteamActiveTimer > 0.0f || FireState == EFireState::Extinguishing)
+	{
+		// Su aleve değiyor: beyaz buhar
+		Color = FLinearColor(0.80f, 0.82f, 0.85f);
+		Rate = 8.0f;
+		Alpha = 0.55f;
+		Force.Z = 140.0f;
+	}
+	else if (FireState == EFireState::Smoldering)
+	{
+		// Köz: ince ve açık duman
+		Color = FLinearColor(0.55f, 0.55f, 0.55f);
+		Rate = 1.6f;
+		Alpha = 0.32f;
+	}
+
+	float LifeMin = 4.5f;
+	float LifeMax = 7.0f;
+	if (bIndoor)
+	{
+		// Odada tavana kadar yükselip dağılır, görüşü tamamen kapatmaz
+		LifeMax = FMath::Clamp(DetectedCeilingOffset / 95.0f, 1.4f, 3.0f);
+		LifeMin = LifeMax * 0.7f;
+		Rate = FMath::Min(Rate, 3.5f);
+		Alpha *= 0.55f;
+	}
+	if (DistToPlayer > LODMidDistance)
+	{
+		Rate *= 0.6f;
+	}
+	Color.A = Alpha;
+
+	SmokeNiagaraComponent->SetRelativeLocation(FVector(0.0f, 0.0f, FMath::Lerp(45.0f, 120.0f, Ratio)));
+	SmokeNiagaraComponent->SetVariableFloat(TEXT("DumanHizi"), Rate);
+	SmokeNiagaraComponent->SetVariableLinearColor(TEXT("DumanRengi"), Color);
+	SmokeNiagaraComponent->SetVariableVec3(TEXT("DumanKuvveti"), Force);
+	SmokeNiagaraComponent->SetVariableFloat(TEXT("DumanOmruEnAz"), LifeMin);
+	SmokeNiagaraComponent->SetVariableFloat(TEXT("DumanOmruEnCok"), LifeMax);
+	if (!SmokeNiagaraComponent->IsActive())
+	{
+		SmokeNiagaraComponent->Activate(false);
 	}
 }
 
@@ -893,7 +1002,8 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 		}
 		if (SizzleAudio && !SizzleAudio->IsPlaying())
 		{
-			SizzleAudio->SetVolumeMultiplier(UFireAudioHelper::GetEffectiveVolume() * 0.85f);
+			SizzleAudio->SetSound(UFireAudioHelper::GetFireSizzleSound());
+			SizzleAudio->SetVolumeMultiplier(UFireAudioHelper::GetEffectiveVolume() * 0.55f);
 			SizzleAudio->Play();
 		}
 
@@ -1066,7 +1176,8 @@ bool AFireActor::ApplyExtinguishAgent(EExtinguisherAgentType AgentType, float Ex
 	// Söndürme köpüğü/suyu temas ettiğinde buharlaşma cızırtısı
 	if (SizzleAudio && !SizzleAudio->IsPlaying())
 	{
-		SizzleAudio->SetVolumeMultiplier(UFireAudioHelper::GetEffectiveVolume());
+		SizzleAudio->SetSound(UFireAudioHelper::GetFireSizzleSound());
+		SizzleAudio->SetVolumeMultiplier(UFireAudioHelper::GetEffectiveVolume() * 0.6f);
 		SizzleAudio->Play();
 	}
 
@@ -1108,11 +1219,6 @@ void AFireActor::Ignite()
 	if (SparksNiagaraComponent)
 	{
 		SparksNiagaraComponent->Activate(true);
-	}
-	if (SmokeNiagaraComponent)
-	{
-		SmokeNiagaraComponent->Deactivate();
-		SmokeNiagaraComponent->SetVisibility(false);
 	}
 
 	if (FireLight)
@@ -1262,7 +1368,7 @@ void AFireActor::UpdateVisualsAndSound()
 
 	if (FireAudio)
 	{
-		FireAudio->SetVolumeMultiplier(Ratio * UFireAudioHelper::GetEffectiveVolume());
+		FireAudio->SetVolumeMultiplier(Ratio * RumbleLayerVolume * CrowdVolume * UFireAudioHelper::GetEffectiveVolume());
 	}
 
 	UpdateNiagaraParameters(0.0f);
@@ -1340,11 +1446,6 @@ void AFireActor::EnterSmolderingState()
 	{
 		SparksNiagaraComponent->Deactivate();
 	}
-	if (SmokeNiagaraComponent)
-	{
-		SmokeNiagaraComponent->DeactivateImmediate();
-		SmokeNiagaraComponent->SetVisibility(false);
-	}
 	if (SmolderNiagaraComponent)
 	{
 		SmolderNiagaraComponent->DeactivateImmediate();
@@ -1381,11 +1482,6 @@ void AFireActor::ReigniteFromEmbers()
 	{
 		SparksNiagaraComponent->Activate(true);
 	}
-	if (SmokeNiagaraComponent)
-	{
-		SmokeNiagaraComponent->Deactivate();
-		SmokeNiagaraComponent->SetVisibility(false);
-	}
 	if (FireLight)
 	{
 		FireLight->SetVisibility(true);
@@ -1420,9 +1516,21 @@ void AFireActor::UpdateScorchAndSmolder(float DeltaTime, float DistToPlayer)
 	}
 	SteamVisibilityIntensity = FMath::Max(0.0f, SteamVisibilityIntensity - DeltaTime * 0.75f);
 
-	// 2. Yanık & kor decal parlamasını sıcaklığa göre güncelle
+	UpdateSmoke(DeltaTime, DistToPlayer);
+
+	// 2. Yanık izi yangınla büyür ve söndükten sonra kalır; kor parlaması sıcaklığa bağlıdır
 	if (ScorchDecalDynMat)
 	{
+		if (FireState == EFireState::Active || FireState == EFireState::Extinguishing)
+		{
+			const float ScorchTarget = FMath::Lerp(0.35f, 1.0f, GetIntensityRatio());
+			if (ScorchTarget > ScorchAmount)
+			{
+				ScorchAmount = FMath::FInterpConstantTo(ScorchAmount, ScorchTarget, DeltaTime, 0.07f);
+				ScorchDecalDynMat->SetScalarParameterValue(TEXT("Yanik"), ScorchAmount);
+			}
+		}
+
 		float TargetGlow = 0.0f;
 		if (FireState == EFireState::Active || FireState == EFireState::Extinguishing)
 		{

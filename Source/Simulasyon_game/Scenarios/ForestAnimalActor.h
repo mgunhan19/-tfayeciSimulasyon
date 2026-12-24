@@ -8,6 +8,8 @@
 
 class USphereComponent;
 class UStaticMeshComponent;
+class USkeletalMeshComponent;
+class UAnimSequence;
 class UNiagaraComponent;
 class UPointLightComponent;
 class UAudioComponent;
@@ -20,7 +22,7 @@ enum class EForestAnimalSpecies : uint8
 {
 	Deer   UMETA(DisplayName = "Geyik"),
 	Fox    UMETA(DisplayName = "Tilki"),
-	Rabbit UMETA(DisplayName = "Tavşan"),
+	Rabbit UMETA(DisplayName = "Yavru Geyik"),
 	Bird   UMETA(DisplayName = "Orman Kuşu")
 };
 
@@ -65,6 +67,10 @@ public:
 	// ----------------- BİLEŞENLER -----------------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animal|Components")
 	USphereComponent* CollisionSphere;
+
+	/** Gerçekçi, animasyonlu hayvan modeli (AnimalVarietyPack). Paket yoksa basit parçalı yedek görünüm kullanılır. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animal|Components")
+	USkeletalMeshComponent* RealMesh;
 
 	/** Ölçeklenmemiş ana gövde pivotu (alt bileşenlerde non-uniform ölçek bozulmasını önler) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animal|Components")
@@ -284,6 +290,29 @@ private:
 	FRotator BaseNeckRot = FRotator(22.0f, 0.0f, 0.0f);
 	bool bRegisteredWithManager = false;
 
+	/** Gerçekçi model yüklendi mi? */
+	bool bUsingRealMesh = false;
+	float RealWalkAnimSpeed = 150.0f;
+	float RealRunAnimSpeed = 550.0f;
+	float BirdFlightHeight = 185.0f;
+	float BirdHeight = 185.0f;
+
+	UPROPERTY(Transient)
+	UAnimSequence* WalkAnim = nullptr;
+	UPROPERTY(Transient)
+	UAnimSequence* RunAnim = nullptr;
+	UPROPERTY(Transient)
+	UAnimSequence* GrazeAnim = nullptr;
+	UPROPERTY(Transient)
+	UAnimSequence* LookAnim = nullptr;
+	UPROPERTY(Transient)
+	UAnimSequence* DeathAnim = nullptr;
+	UPROPERTY(Transient)
+	UAnimSequence* CurrentAnim = nullptr;
+
+	bool TryBuildRealAppearance();
+	void PlayRealAnim(UAnimSequence* Anim, bool bLoop, float Rate);
+	void UpdateRealAnimation(float DeltaTime);
 	void BuildVisualAppearance();
 	void UpdateAI(float DeltaTime);
 	void UpdateMovementAndObstacles(float DeltaTime);

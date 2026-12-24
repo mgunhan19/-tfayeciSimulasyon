@@ -35,6 +35,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void OnConstruction(const FTransform& Transform) override;
 
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Accident|Components")
@@ -72,4 +73,12 @@ public:
 
 private:
 	float SparkSoundCooldown = 0.0f;
+
+	/** Yakındaki kazazedeyi sürücü koltuğuna oturt (ilk Tick'te, kazazedenin BeginPlay'inden sonra) */
+	bool bVictimSeated = false;
+	void SeatVictimInside();
+
+	/** Gerçekçi otomobil modeli kullanılıyor mu? */
+	bool bUsingRealCar = false;
+	void ApplyRealCar();
 };

@@ -32,17 +32,10 @@ void ANavigationArrow::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Yol boyunca yön oku gösterilmez
+	SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
 	InitialLocation = GetActorLocation();
-
-	UStaticMesh* ConeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
-	UMaterialInterface* NeonMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Environment/FBX/window.window"));
-
-	if (ConeMesh && ArrowMesh && !ArrowMesh->GetStaticMesh())
-	{
-		ArrowMesh->SetStaticMesh(ConeMesh);
-		ArrowMesh->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f)); // Yatay oka çevir
-		if (NeonMat) ArrowMesh->SetMaterial(0, NeonMat);
-	}
 }
 
 void ANavigationArrow::Tick(float DeltaTime)
@@ -68,9 +61,6 @@ void ANavigationArrow::Tick(float DeltaTime)
 		const float DistToPlayer = PlayerPawn ? FVector::Dist(PlayerPawn->GetActorLocation(), GetActorLocation()) : 100000.0f;
 		if (DistToPlayer < 350.0f)
 		{
-			DrawDebugString(GetWorld(), GetActorLocation() + FVector(0.0f, 0.0f, 40.0f),
-				TEXT("➡️ Olay Yeri (Gül Apt)"),
-				nullptr, FColor(0, 230, 255), 0.05f, false, 0.75f);
 		}
 	}
 }

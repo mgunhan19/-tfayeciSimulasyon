@@ -17,6 +17,7 @@
 #include "BreachDoorActor.h"
 #include "FireGearLockerActor.h"
 #include "PriorityGuidanceBeacon.h"
+#include "KavisliYolActor.h"
 #include "EvacuationZone.h"
 #include "Components/StaticMeshComponent.h"
 #include "FlammableComponent.h"
@@ -28,6 +29,7 @@
 #include "FireExtinguisher.h"
 #include "FireSceneBuilder.h"
 #include "FireAudioHelper.h"
+#include "Components/AudioComponent.h"
 #include "FireGameplayDemoDirector.h"
 #include "FireScenarioManager.h"
 #include "FireSimGameInstance.h"
@@ -205,7 +207,13 @@ void AFireMissionManager::BeginPlay()
 			{
 				for (TActorIterator<AFireTruckVehicle> TruckIt(GetWorld()); TruckIt; ++TruckIt)
 				{
-					const FVector TruckLoc = TruckIt->GetActorLocation();
+					FVector TruckLoc = TruckIt->GetActorLocation();
+					// Virajlı yol varsa araçlar onun bittiği düz caddeye konur
+					for (TActorIterator<AKavisliYolActor> YolIt(GetWorld()); YolIt; ++YolIt)
+					{
+						TruckLoc = YolIt->GetYolSonu();
+						break;
+					}
 					const FVector ToScene = (IncidentLocation - TruckLoc).GetSafeNormal2D();
 					const FVector RoadFwd = ToScene.IsNearlyZero() ? FVector::ForwardVector : ToScene;
 					const FVector RoadRight = FVector::CrossProduct(FVector::UpVector, RoadFwd).GetSafeNormal();
@@ -517,6 +525,7 @@ void AFireMissionManager::FinishIntroCinematic()
 	InitialTimer = 0.0f;
 	bIsDispatchActive = false;
 	bArrivedAtScene = false;
+	bLeftStation = false;
 	DispatchCardTimer = 0.0f;
 	ArrivalBannerTimer = 0.0f;
 	OnMissionStateChanged.Broadcast(MissionStatus);
@@ -576,11 +585,11 @@ void AFireMissionManager::TriggerDispatchAlarm()
 	{
 		if (USoundWave* AlarmSnd = UFireAudioHelper::GetStationAlarmSound())
 		{
-			UGameplayStatics::PlaySound2D(this, AlarmSnd, 1.35f * UFireAudioHelper::GetEffectiveVolume());
+			UGameplayStatics::PlaySound2D(this, AlarmSnd, 0.60f * UFireAudioHelper::GetEffectiveVolume());
 		}
 		if (USoundWave* RadioSnd = UFireAudioHelper::GetRadioStaticSound())
 		{
-			UGameplayStatics::PlaySound2D(this, RadioSnd, 0.70f * UFireAudioHelper::GetEffectiveVolume());
+			UGameplayStatics::PlaySound2D(this, RadioSnd, 0.35f * UFireAudioHelper::GetEffectiveVolume());
 		}
 
 		// Tüm istasyon kayma direklerinin kırmızı alarm ışıklarını senkronize yak
@@ -776,9 +785,35 @@ void AFireMissionManager::InitializeFlammableSceneActors()
 	}
 }
 
+void AFireMissionManager::UpdateAmbience(float DeltaTime)
+{
+	if (MissionStatus == EMissionStatus::SelectingScenario)
+	{
+		return;
+	}
+	if (!AmbienceAudio)
+	{
+		// Her senaryonun kendi ortam sesi: ormanda kuş ve rüzgâr, yolda uzak trafik, fabrikada makine uğultusu, mahallede gece
+		const TCHAR* File = TEXT("Amb_Gece.wav");
+		if (ActiveScenario == EMissionScenario::ForestWildfire) File = TEXT("Amb_Orman.wav");
+		else if (ActiveScenario == EMissionScenario::TrafficAccident) File = TEXT("Amb_Yol.wav");
+		else if (ActiveScenario == EMissionScenario::ChemicalFactory || ActiveScenario == EMissionScenario::WarehouseChemical) File = TEXT("Amb_Fabrika.wav");
+		AmbienceAudio = UGameplayStatics::SpawnSound2D(this, UFireAudioHelper::GetAmbienceSound(File), 0.05f, 1.0f, 0.0f, nullptr, false, false);
+		if (!AmbienceAudio)
+		{
+			return;
+		}
+	}
+	// İstasyonda dışarısı hafif duyulur, yola çıkınca açılır
+	AmbienceLevel = FMath::FInterpTo(AmbienceLevel, bLeftStation ? 0.42f : 0.10f, DeltaTime, 0.6f);
+	AmbienceAudio->SetVolumeMultiplier(FMath::Max(0.01f, AmbienceLevel * UFireAudioHelper::GetEffectiveVolume()));
+}
+
 void AFireMissionManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	UpdateAmbience(DeltaTime);
 
 	if (MissionStatus == EMissionStatus::SelectingScenario || MissionStatus == EMissionStatus::IntroCinematic)
 	{
@@ -811,7 +846,7 @@ void AFireMissionManager::Tick(float DeltaTime)
 			ArrivalBannerTimer = 5.5f;
 			if (USoundWave* RadioSnd = UFireAudioHelper::GetRadioStaticSound())
 			{
-				UGameplayStatics::PlaySound2D(this, RadioSnd, 0.65f * UFireAudioHelper::GetEffectiveVolume(), 1.15f);
+				UGameplayStatics::PlaySound2D(this, RadioSnd, 0.40f * UFireAudioHelper::GetEffectiveVolume(), 1.15f);
 			}
 		}
 	}
@@ -898,27 +933,31 @@ void AFireMissionManager::Tick(float DeltaTime)
 
 		// Dinamik Duman & Isı Post-Process + Yapısal Çatırdama Güncellemesi
 		UpdateDynamicSmoke(DeltaTime);
-		UpdateStructuralCreaks(DeltaTime);
-		UpdateChemicalBLEVE(DeltaTime);
+		// Bina sağlamlığı ve varil basıncı, oyuncu olay yerine varınca değişmeye başlar
+		if (bArrivedAtScene)
+		{
+			UpdateStructuralCreaks(DeltaTime);
+			UpdateChemicalBLEVE(DeltaTime);
+		}
 
 		// Oyuncu Sağlık veya Oksijen sıfırlandığında görevi hemen kaybet ve Yeniden Başlama ekranını aç!
 		if (AFirefighterCharacter* Player = Cast<AFirefighterCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0)))
 		{
 			if (Player->Health <= 0.0f)
 			{
-				TriggerMissionFailure(TEXT("SAGLIK SIFIRLANDI! Asiri isi ve alev maruziyeti nedeniyle personel devre disi kaldi."));
+				TriggerMissionFailure(TEXT("Sağlığın tükendi. Isı ve aleve fazla yaklaştın."));
 				return;
 			}
 			if (Player->OxygenPercent <= 0.0f)
 			{
-				TriggerMissionFailure(TEXT("OKSIJEN REZERVI TUKENDI! SCBA tupu bosaldi, operasyon durduruldu."));
+				TriggerMissionFailure(TEXT("Oksijenin bitti. Dumandan zamanında çıkamadın."));
 				return;
 			}
 		}
 
 		if (ElapsedTime >= MaxMissionTime)
 		{
-			TriggerMissionFailure(TEXT("OPERASYON SURESI DOLDU! Yanginlar zamaninda kontrol altina alinamadi."));
+			TriggerMissionFailure(TEXT("Süre doldu. Görev zamanında tamamlanamadı."));
 			return;
 		}
 	}
@@ -1356,6 +1395,18 @@ void AFireMissionManager::UpdateDynamicSmoke(float DeltaTime)
 	}
 }
 
+bool AFireMissionManager::HasPlayerReachedScene(const UWorld* World)
+{
+	if (World)
+	{
+		for (TActorIterator<AFireMissionManager> It(World); It; ++It)
+		{
+			return It->bArrivedAtScene;
+		}
+	}
+	return true; // Görev yöneticisi olmayan deneme haritaları
+}
+
 void AFireMissionManager::UpdateStructuralCreaks(float DeltaTime)
 {
 	if (!GetWorld())
@@ -1465,9 +1516,9 @@ void AFireMissionManager::UpdateChemicalBLEVE(float DeltaTime)
 			BLEVEPressurePercent = 30.0f;
 			const FVector BlastLoc = HottestChemFire->GetActorLocation();
 
-			if (UNiagaraSystem* BlastSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Sparks.NS_Fire_Sparks")))
+			if (UNiagaraSystem* BlastSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Fire_EXP_Vol01_Free/Niagara/EXP/NS_Sub_EXP_Large_001_01.NS_Sub_EXP_Large_001_01")))
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), BlastSys, BlastLoc + FVector(0, 0, 80.0f), FRotator::ZeroRotator, FVector(2.8f), true, true);
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), BlastSys, BlastLoc + FVector(0, 0, 40.0f), FRotator::ZeroRotator, FVector(1.0f), true, true);
 			}
 			UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetGasExplosionSound(), BlastLoc, 1.4f * UFireAudioHelper::GetEffectiveVolume(), 0.90f);
 
@@ -1711,7 +1762,7 @@ void AFireMissionManager::RecordSequenceViolation(const FString& CommanderWarnin
 
 	if (USoundWave* RadioSnd = UFireAudioHelper::GetRadioStaticSound())
 	{
-		UGameplayStatics::PlaySound2D(this, RadioSnd, 0.65f * UFireAudioHelper::GetEffectiveVolume(), 0.90f);
+		UGameplayStatics::PlaySound2D(this, RadioSnd, 0.40f * UFireAudioHelper::GetEffectiveVolume(), 0.90f);
 	}
 }
 
@@ -2125,7 +2176,7 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 			return;
 		}
 
-		// Kıyafet, kask ve SCBA giyilmediyse (hangi katta olursa olsun) ÖNCE teçhizat dolabına mavi ışıklı ok göster!
+		// Kıyafet, kask ve SCBA giyilmediyse (hangi katta olursa olsun) ÖNCE teçhizat dolabına ok göster!
 		if (FF && !FF->bHasEquippedTurnoutGear)
 		{
 			for (TActorIterator<AFireGearLockerActor> LockerIt(World); LockerIt; ++LockerIt)
@@ -2136,7 +2187,7 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 					ActiveWaypointLabel = (ActiveScenario == EMissionScenario::CatRescue)
 						? TEXT("[E] KIYAFET, KASK VE ELDİVEN GİY")
 						: TEXT("[E] KIYAFET, KASK VE SCBA GİY");
-					ActiveGuidanceColor = FLinearColor(0.20f, 0.90f, 1.0f, 1.0f);
+					ActiveGuidanceColor = FLinearColor(1.0f, 0.86f, 0.62f, 1.0f);
 					bHasPriorityTargetLocation = true;
 					break;
 				}
@@ -2162,8 +2213,8 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 			for (TActorIterator<AFireTruckVehicle> TruckIt(World); TruckIt; ++TruckIt)
 			{
 				ActivePriorityTargetLocation = TruckIt->GetActorLocation() + FVector(0.0f, 0.0f, 210.0f);
-				ActiveWaypointLabel = TEXT("[E] İTFAİYE ARACINA BİN");
-				ActiveGuidanceColor = FLinearColor(0.15f, 0.88f, 1.0f, 1.0f);
+				ActiveWaypointLabel = TEXT("[V] İTFAİYE ARACINA BİN");
+				ActiveGuidanceColor = FLinearColor(1.0f, 0.86f, 0.62f, 1.0f);
 				bHasPriorityTargetLocation = true;
 				break;
 			}
@@ -2173,7 +2224,7 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 		if (!bHasPriorityTargetLocation && bArrivedAtScene && FF == nullptr && PlayerPawn != nullptr)
 		{
 			ActivePriorityTargetLocation = PlayerPawn->GetActorLocation() + FVector(0.0f, 0.0f, 220.0f);
-			ActiveWaypointLabel = TEXT("[E] İTFAİYE ARACINDAN İN");
+			ActiveWaypointLabel = TEXT("[V] İTFAİYE ARACINDAN İN");
 			ActiveGuidanceColor = FLinearColor(0.20f, 1.0f, 0.50f, 1.0f);
 			bHasPriorityTargetLocation = true;
 		}
@@ -2190,7 +2241,11 @@ void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 		// 3D Parlayan Işık Sütunu + Havada Süzülen 3D Ok + Zeminde Hedef Halkası + Yerdeki 3D Ok İzi!
 		if (IsValid(GuidanceBeacon))
 		{
-			const bool bShowBeacon = bHasPriorityTargetLocation && (GuidanceLevelIndex < 2) && !(bArrivedAtScene && FF == nullptr);
+			if (PlayerPawn && !FF)
+			{
+				bLeftStation = true;
+			}
+			const bool bShowBeacon = bHasPriorityTargetLocation && (GuidanceLevelIndex < 2) && !bLeftStation && !bArrivedAtScene;
 			const bool bShowFullArrows = (GuidanceLevelIndex == 0);
 			GuidanceBeacon->UpdateBeaconState(bShowBeacon, ActivePriorityTargetLocation, ActiveGuidanceColor, bShowFullArrows, PlayerPos);
 		}
@@ -2285,16 +2340,16 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 				switch (ActiveScenario)
 				{
 				case EMissionScenario::ForestWildfire:
-					return TEXT("ORMAN YANGINI: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile kıyafet, kask ve SCBA giy!");
+					return TEXT("ORMAN YANGINI: Önce KIRMIZI KIYAFET DOLABINA git ve [E] ile kıyafet, kask ve SCBA giy!");
 				case EMissionScenario::CatRescue:
-					return TEXT("KEDİ KURTARMA: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile koruyucu kıyafet ve kaskını giy!");
+					return TEXT("KEDİ KURTARMA: Önce KIRMIZI KIYAFET DOLABINA git ve [E] ile koruyucu kıyafet ve kaskını giy!");
 				case EMissionScenario::TrafficAccident:
-					return TEXT("TRAFİK KAZASI: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile kıyafet, kask ve SCBA giy!");
+					return TEXT("TRAFİK KAZASI: Önce KIRMIZI KIYAFET DOLABINA git ve [E] ile kıyafet, kask ve SCBA giy!");
 				case EMissionScenario::ChemicalFactory:
 				case EMissionScenario::WarehouseChemical:
-					return TEXT("KİMYASAL YANGIN: Zehirli gaz tehlikesi! Önce mavi ışıklı dolaptan [E] ile SCBA ve kıyafet giy!");
+					return TEXT("KİMYASAL YANGIN: Zehirli gaz tehlikesi! Önce kıyafet dolabından [E] ile SCBA ve kıyafet giy!");
 				default:
-					return TEXT("İSTASYON: Önce mavi ışıklı KIRMIZI DOLABA git ve [E] ile kıyafet, kask ve SCBA tüpünü giy!");
+					return TEXT("İSTASYON: Önce KIRMIZI KIYAFET DOLABINA git ve [E] ile kıyafet, kask ve SCBA tüpünü giy!");
 				}
 			}
 		}
@@ -2312,14 +2367,14 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 	{
 		if (FF)
 		{
-			return FString::Printf(TEXT("İNTİKAL (%s): Mavi ışıklı İTFAİYE ARACINA [E] ile bin!"), *GetScenarioDisplayName());
+			return FString::Printf(TEXT("İNTİKAL (%s): İTFAİYE ARACINA [V] ile bin!"), *GetScenarioDisplayName());
 		}
-		return FString::Printf(TEXT("İNTİKAL (%s): Yeşil yönlendirme oklarını takip ederek olay yerine sür! (Kalan: %.0f m)"), *GetScenarioDisplayName(), GetDistanceToIncidentMeters());
+		return FString::Printf(TEXT("İNTİKAL (%s): Yolu takip ederek olay yerine sür! (Kalan: %.0f m)"), *GetScenarioDisplayName(), GetDistanceToIncidentMeters());
 	}
 
 	if (bArrivedAtScene && FF == nullptr)
 	{
-		return TEXT("OLAY YERİNE ULAŞILDI! [E] tuşuna basarak İTFAİYE ARACINDAN İN!");
+		return TEXT("OLAY YERİNE ULAŞILDI! [V] tuşuna basarak İTFAİYE ARACINDAN İN!");
 	}
 
 	if (ActivePrioritySteps.IsValidIndex(ActivePriorityIndex))
@@ -2358,7 +2413,7 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 			return TEXT("ÖNCELİK: ŞİMDİ turuncu ışıklı ANA DOĞALGAZ VANASINI [E] ile kapat (Patlama riskini önle)!");
 
 		case EPriorityTaskType::RescueAnimals:
-			return TEXT("ORMAN ÖNCELİĞİ: Yeşil ışıklı okun gösterdiği orman hayvanlarına yaklaşıp [H] ile güvenli alana yönlendir!");
+			return TEXT("ORMAN ÖNCELİĞİ: Orman hayvanlarına yaklaşıp [H] ile güvenli alana yönlendir!");
 
 		case EPriorityTaskType::RescueCivilians:
 			if (FF && FF->AssistedVictim)
@@ -2381,7 +2436,7 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 			{
 				return TEXT("FABRİKA KURTARMA: Hangardaki işçileri [E] ile alıp dışarıdaki yeşil tahliye alanına çıkar!");
 			}
-			return TEXT("ÖNCELİK: Yeşil ışıklı okun gösterdiği sivile yaklaş, [E] ile al ve tahliye alanına taşı!");
+			return TEXT("ÖNCELİK: Sivile yaklaş, [E] ile al ve tahliye alanına taşı!");
 
 		case EPriorityTaskType::RescueCat:
 		{
@@ -2455,7 +2510,7 @@ FString AFireMissionManager::GetRecommendedToolInstruction() const
 	// Kıyafet giyme aşamasındaysa senaryo ekipman hazırlığı göster
 	if (FF && !FF->bHasEquippedTurnoutGear)
 	{
-		return TEXT("HAZIRLIK: [E] Kırmızı Dolaptan Kıyafet/SCBA/Kask Giy  ->  [F] Direkten İn  ->  [E] Araca Bin");
+		return TEXT("HAZIRLIK: [E] Kırmızı Dolaptan Kıyafet/SCBA/Kask Giy  ->  [F] Direkten İn  ->  [V] Araca Bin");
 	}
 
 	if (ActiveScenario == EMissionScenario::CatRescue)

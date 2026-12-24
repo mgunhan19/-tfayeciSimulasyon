@@ -2,6 +2,7 @@
 
 #include "TrappedVehicleActor.h"
 #include "FirefighterCharacter.h"
+#include "CivilianVictim.h"
 #include "FireMissionManager.h"
 #include "FireAudioHelper.h"
 #include "FireHintSubsystem.h"
@@ -61,9 +62,36 @@ ATrappedVehicleActor::ATrappedVehicleActor()
 	CuttingSparksNiagara->bAutoActivate = false;
 }
 
+void ATrappedVehicleActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	ApplyRealCar();
+}
+
+void ATrappedVehicleActor::ApplyRealCar()
+{
+	// Vehicle Variety Pack: gerçekçi hatchback (paket yoksa eski gövde ve kapı kalır)
+	UStaticMesh* RealCar = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/VehicleVarietyPack/Meshes/SM_Hatchback.SM_Hatchback"));
+	if (!RealCar || !CarBodyMesh) return;
+
+	bUsingRealCar = true;
+	CarBodyMesh->SetStaticMesh(RealCar);
+	CarBodyMesh->EmptyOverrideMaterials();
+	CarBodyMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -GetActorLocation().Z)); // Tekerler yola bassın
+
+	if (JammedDoorMesh)
+	{
+		// Kapı kesilene kadar arabanın kendi kapısı görünür; kesilince sökülen kapı yere düşer
+		JammedDoorMesh->SetRelativeLocation(FVector(5.0f, -92.0f, 62.0f));
+		JammedDoorMesh->SetVisibility(bDoorCutOpen);
+	}
+	if (CuttingSparksNiagara) CuttingSparksNiagara->SetRelativeLocation(FVector(0.0f, -4.0f, 12.0f));
+}
+
 void ATrappedVehicleActor::BeginPlay()
 {
 	Super::BeginPlay();
+	ApplyRealCar();
 
 	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
@@ -85,16 +113,56 @@ void ATrappedVehicleActor::BeginPlay()
 	}
 	if (CuttingSparksNiagara)
 	{
-		if (UNiagaraSystem* SparkSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Sparks.NS_Fire_Sparks")))
+		if (UNiagaraSystem* SparkSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Kivilcim.NS_Kivilcim")))
 		{
 			CuttingSparksNiagara->SetAsset(SparkSys);
 		}
 	}
 }
 
+void ATrappedVehicleActor::SeatVictimInside()
+{
+	ACivilianVictim* Nearest = nullptr;
+	float NearestDist = 900.0f;
+	for (TActorIterator<ACivilianVictim> It(GetWorld()); It; ++It)
+	{
+		const float Dist = FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
+		if (Dist < NearestDist && !It->bIsRescued && !It->bIsBeingAssisted)
+		{
+			NearestDist = Dist;
+			Nearest = *It;
+		}
+	}
+	if (!Nearest || !CarBodyMesh)
+	{
+		return;
+	}
+
+	// Aracın ekseninde sürücü koltuğu (sol ön) ve kapı dışı
+	const FTransform CarTransform(CarBodyMesh->GetComponentRotation(), CarBodyMesh->GetComponentLocation());
+	const FVector SeatFloor = CarTransform.TransformPosition(FVector(13.0f, -34.0f, 2.0f));
+	FVector ExitGround = CarTransform.TransformPosition(FVector(5.0f, -165.0f, 0.0f));
+	FHitResult Hit;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	Params.AddIgnoredActor(Nearest);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, ExitGround + FVector(0.0f, 0.0f, 120.0f), ExitGround - FVector(0.0f, 0.0f, 200.0f), ECC_WorldStatic, Params))
+	{
+		ExitGround = Hit.ImpactPoint;
+	}
+	const float CarYaw = CarBodyMesh->GetComponentRotation().Yaw;
+	Nearest->SetSeatedInVehicle(SeatFloor, CarYaw, ExitGround, CarYaw - 90.0f);
+}
+
 void ATrappedVehicleActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	if (!bVictimSeated)
+	{
+		bVictimSeated = true;
+		SeatVictimInside();
+	}
 
 	if (bDoorCutOpen || CurrentStep == EExtricationStep::Completed)
 	{
@@ -156,6 +224,8 @@ void ATrappedVehicleActor::Tick(float DeltaTime)
 
 	if (bHoldingE)
 	{
+		Player->HoldWorkAnimation(GetActorLocation());
+
 		StepProgress = FMath::Clamp(StepProgress + (DeltaTime / StepDuration), 0.0f, 1.0f);
 
 		// Genel ilerleme (0..1)
@@ -210,8 +280,9 @@ void ATrappedVehicleActor::Tick(float DeltaTime)
 				if (CuttingSparksNiagara) CuttingSparksNiagara->Deactivate();
 				if (JammedDoorMesh)
 				{
-					JammedDoorMesh->SetRelativeLocation(FVector(10.0f, -155.0f, 8.0f));
+					JammedDoorMesh->SetRelativeLocation(FVector(-130.0f, -150.0f, 8.0f));
 					JammedDoorMesh->SetRelativeRotation(FRotator(85.0f, 24.0f, 0.0f));
+					if (bUsingRealCar) JammedDoorMesh->SetVisibility(true);
 				}
 				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), GetActorLocation(), 1.05f * UFireAudioHelper::GetEffectiveVolume());
 				for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)

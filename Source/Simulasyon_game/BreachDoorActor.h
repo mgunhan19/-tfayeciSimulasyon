@@ -80,9 +80,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Door|State")
 	bool bIsPlayerForcing = false;
 
-	/** [E] basılı tutarak kapıyı açmak için gereken toplam süre (sn) */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Config", meta = (ClampMin = "1.0", ClampMax = "8.0"))
-	float ForceOpenDurationSeconds = 2.6f;
+	/** [E] basılı tutarak kapıyı kırmak için gereken tekme sayısı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Config", meta = (ClampMin = "1", ClampMax = "8"))
+	int32 KicksToBreach = 3;
 
 	/** Kapı etkileşim yarıçapı (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Config", meta = (ClampMin = "120.0", ClampMax = "400.0"))
@@ -124,7 +124,9 @@ private:
 
 	float CurrentSwingYaw = 0.0f;
 	float ShakeTimer = 0.0f;
-	float StrainSoundTimer = 0.0f;
-	int32 StrainStageTriggered = 0;
+	/** Tekmenin kapıya değmesine kalan süre (sn) */
+	float KickImpactTimer = 0.0f;
+	/** Kapının kırılırken savrulma hızı */
+	float SwingInterpSpeed = 4.8f;
 	bool bUsingCustomLeafMesh = false;
 };

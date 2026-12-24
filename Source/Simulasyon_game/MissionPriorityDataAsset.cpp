@@ -39,21 +39,21 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 			TEXT("KOMUTAN: Orman yangını ihbarı! Önce kırmızı dolaptan [E] ile kıyafet, SCBA ve kaskını giy, sonra [F] ile direkten in!"),
-			TEXT("Koğuştaki mavi ışıklı kırmızı dolaba gidip [E] ile giyin, ardından [F] ile direkten in."),
+			TEXT("Koğuştaki kırmızı kıyafet dolabına gidip [E] ile giyin, ardından [F] ile direkten in."),
 			3.0f, 8.0f, 12.0f, 100, 60));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Orman Yangını Bölgesine Rüzgâr Üstünden İntikal"),
-			TEXT("KOMUTAN: Araca [E] ile bin, yeşil okları takip ederek ormana ulaş ve rüzgâr üstü tarafa park et!"),
-			TEXT("Yeşil yönlendirme oklarını takip edip yangının rüzgâr üstü tarafına park et."),
+			TEXT("KOMUTAN: Araca [V] ile bin, yolu takip ederek ormana ulaş ve rüzgâr üstü tarafa park et!"),
+			TEXT("Yolu takip edip yangının rüzgâr üstü tarafına park et."),
 			4.0f, 10.0f, 16.0f, 100, 50));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueAnimals,
 			TEXT("3. Orman Hayvanlarını Güvenli Bölgeye Yönlendir"),
 			TEXT("KOMUTAN: Önce can güvenliği! Ormandaki hayvanlara yaklaşıp [H] ile güvenli bölgeye yönlendir!"),
-			TEXT("Işıklı okun gösterdiği hayvanlara yaklaş ve [H] tuşuyla güvenli alana yönlendir."),
+			TEXT("Hayvanlara yaklaş ve [H] tuşuyla güvenli alana yönlendir."),
 			5.0f, 12.0f, 18.0f, 180, 80));
 
 		Steps.Add(MakeStep(
@@ -86,21 +86,21 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, Kask ve Eldiveni Giy"),
 			TEXT("KOMUTAN: Kedi kurtarma ihbarı! Önce dolaptan [E] ile koruyucu kıyafet ve kaskını giy, sonra [F] ile direkten in!"),
-			TEXT("Koğuştaki mavi ışıklı dolaptan [E] ile giyin, ardından [F] ile garaja in."),
+			TEXT("Koğuştaki kıyafet dolabından [E] ile giyin, ardından [F] ile garaja in."),
 			3.0f, 8.0f, 12.0f, 100, 60));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Mahalle Bahçesindeki Çınar Ağacına İntikal"),
-			TEXT("KOMUTAN: Araca [E] ile bin, yeşil okları takip ederek dev çınar ağacının yanına park et!"),
-			TEXT("Yeşil yönlendirme oklarını izleyip çınar ağacının yanına gel."),
+			TEXT("KOMUTAN: Araca [V] ile bin, yolu takip ederek dev çınar ağacının yanına park et!"),
+			TEXT("Yolu izleyip çınar ağacının yanına gel."),
 			4.0f, 10.0f, 16.0f, 100, 40));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueCat,
 			TEXT("3. Merdiveni Kur, Tırman & Kediyi Sahibine Teslim Et"),
 			TEXT("KOMUTAN: [K] ile merdiveni araçtan indir, ağaca sabitle, [F] ile tırmanıp [E] ile kediyi al!"),
-			TEXT("Işıklı oku takip et: [K] Merdiven Al -> [K] Ağaca Kur -> [F] Tırman -> [E] Kediyi Al -> Sahibine Götür."),
+			TEXT("[K] Merdiven Al -> [K] Ağaca Kur -> [F] Tırman -> [E] Kediyi Al -> Sahibine Götür."),
 			5.0f, 11.0f, 18.0f, 250, 80));
 
 		Steps.Add(MakeStep(
@@ -119,14 +119,14 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 			TEXT("KOMUTAN: Otoyol kazası ve araç yangını! Önce dolaptan [E] ile kıyafet, SCBA ve kaskını giy, sonra [F] ile in!"),
-			TEXT("Koğuştaki mavi ışıklı dolaptan [E] ile giyin, sonra [F] ile direkten garaja in."),
+			TEXT("Koğuştaki kıyafet dolabından [E] ile giyin, sonra [F] ile direkten garaja in."),
 			3.0f, 8.0f, 12.0f, 100, 60));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Otoyol Kaza Alanına Güvenli İntikal"),
-			TEXT("KOMUTAN: Kaza yerine güvenli mesafeden yaklaş, araçtan [E] ile in ve köpük müdahalesine hazırlan!"),
-			TEXT("Aracı kaza alanının güvenli gerisinde durdur ve [E] ile in."),
+			TEXT("KOMUTAN: Kaza yerine güvenli mesafeden yaklaş, araçtan [V] ile in ve köpük müdahalesine hazırlan!"),
+			TEXT("Aracı kaza alanının güvenli gerisinde durdur ve [V] ile in."),
 			4.0f, 10.0f, 16.0f, 120, 60));
 
 		Steps.Add(MakeStep(
@@ -140,14 +140,14 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::VehicleExtrication,
 			TEXT("4. Aracı Sabitle & Hidrolik Kesiciyle Kapıyı Aç"),
 			TEXT("KOMUTAN: Sıkışmış aracın yanında [E] basılı tutarak takoz, akü, cam ve hidrolik kapı kesimini tamamla!"),
-			TEXT("Işıklı okun gösterdiği sıkışmış araç kapısının yanında [E] tuşuna basılı tut."),
+			TEXT("Sıkışmış araç kapısının yanında [E] tuşuna basılı tut."),
 			5.0f, 12.0f, 18.0f, 220, 100));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueCivilians,
 			TEXT("5. Yaralı Sürücüyü Ambulans Tahliye Alanına Taşı"),
 			TEXT("KOMUTAN: Yaralı sürücüyü [E] ile omuzla ve yeşil ambulans tahliye bölgesine taşı!"),
-			TEXT("Yaralı sürücüyü [E] ile al ve yeşil ışıklı tahliye noktasına götür."),
+			TEXT("Yaralı sürücüyü [E] ile al ve tahliye noktasına götür."),
 			5.0f, 12.0f, 18.0f, 200, 100));
 
 		Steps.Add(MakeStep(
@@ -166,35 +166,35 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 			TEXT("KOMUTAN: Kimyasal hangar yangını! Zehirli gaz tehlikesi var - önce dolaptan [E] ile SCBA ve kıyafetini giy!"),
-			TEXT("Koğuştaki mavi ışıklı dolaptan [E] ile tam teçhizatı giy, sonra [F] ile direkten in."),
+			TEXT("Koğuştaki kıyafet dolabından [E] ile tam teçhizatı giy, sonra [F] ile direkten in."),
 			3.0f, 8.0f, 12.0f, 100, 80));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Kimyasal Hangara Güvenli Mesafede İntikal"),
-			TEXT("KOMUTAN: Kimyasal hangara güvenli mesafede yaklaş, araçtan [E] ile in!"),
-			TEXT("Olay yerine intikal et ve itfaiye aracından [E] ile in."),
+			TEXT("KOMUTAN: Kimyasal hangara güvenli mesafede yaklaş, araçtan [V] ile in!"),
+			TEXT("Olay yerine intikal et ve itfaiye aracından [V] ile in."),
 			4.0f, 10.0f, 16.0f, 100, 50));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffElectricity,
 			TEXT("3. Önce Hangar Ana Elektrik Panosunu Kapat"),
 			TEXT("KOMUTAN: Öncelik elektrik güvenliği! Hangar girişindeki ana elektrik şalterini [E] ile indir!"),
-			TEXT("Hangar giriş sol duvarındaki sarı ışıklı elektrik panosuna gidip [E] ile kes."),
+			TEXT("Hangar giriş sol duvarındaki elektrik panosuna gidip [E] ile kes."),
 			5.0f, 12.0f, 18.0f, 180, 140));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffGas,
 			TEXT("4. Sonra Kimyasal Gaz Hattını Vanadan Kapat"),
 			TEXT("KOMUTAN: Elektrik kesildi! Şimdi BLEVE patlama riskine karşı ana gaz vanasını [E] ile kapat!"),
-			TEXT("Turuncu ışıklı gaz hattı vanasına ilerleyip [E] ile kapat."),
+			TEXT("Gaz hattı vanasına ilerleyip [E] ile kapat."),
 			5.0f, 12.0f, 18.0f, 180, 140));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueCivilians,
 			TEXT("5. Hangar İşçilerini Tahliye Alanına Çıkar"),
 			TEXT("KOMUTAN: İçerideki fabrika işçilerini [E] ile alıp dışarıdaki yeşil tahliye bölgesine çıkar!"),
-			TEXT("Yeşil ışıklı okun gösterdiği işçileri bulup [E] ile dışarıdaki tahliye alanına taşı."),
+			TEXT("İşçileri bulup [E] ile dışarıdaki tahliye alanına taşı."),
 			6.0f, 14.0f, 20.0f, 220, 120));
 
 		Steps.Add(MakeStep(
@@ -220,42 +220,42 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 			TEXT("KOMUTAN: Mutfak yağ yangını ihbarı! Önce dolaptan [E] ile kıyafet, SCBA ve kaskını giy, sonra [F] ile in!"),
-			TEXT("Koğuştaki mavi ışıklı dolaptan [E] ile giyin, sonra [F] ile direkten garaja in."),
+			TEXT("Koğuştaki kıyafet dolabından [E] ile giyin, sonra [F] ile direkten garaja in."),
 			3.0f, 8.0f, 12.0f, 100, 60));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Mutfak Yangını Adresine İntikal Et"),
-			TEXT("KOMUTAN: Yeşil yol oklarını takip edip daire önüne park et ve [E] ile araçtan in!"),
-			TEXT("Yeşil okları takip ederek apartman önüne park et ve [E] ile in."),
+			TEXT("KOMUTAN: Yolu takip edip daire önüne park et ve [V] ile araçtan in!"),
+			TEXT("Yolu takip ederek apartman önüne park et ve [V] ile in."),
 			4.0f, 10.0f, 16.0f, 100, 50));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::BreachEntryDoor,
 			TEXT("3. Kilitli Daire Kapısını Zorla Aç"),
 			TEXT("KOMUTAN: Kapı kapalı! Önce [T] ile ısı testi yap, sonra [E] basılı tutarak veya [2] Balta ile kapıyı aç!"),
-			TEXT("Turuncu ışıklı kapıya git: [T] Isı Testi -> [E] Basılı Tut veya [2] Balta."),
+			TEXT("Kapıya git: [T] Isı Testi -> [E] Basılı Tut veya [2] Balta."),
 			4.0f, 10.0f, 16.0f, 160, 80));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffElectricity,
 			TEXT("4. Önce Ana Elektrik Şalterini Kapat"),
 			TEXT("KOMUTAN: Önce giriş holündeki elektrik şalterini [E] ile kes!"),
-			TEXT("Sarı ışıklı elektrik panosuna gidip [E] ile kapat."),
+			TEXT("Elektrik panosuna gidip [E] ile kapat."),
 			5.0f, 11.0f, 18.0f, 180, 140));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffGas,
 			TEXT("5. Sonra Mutfak Doğalgaz Vanasını Kapat"),
 			TEXT("KOMUTAN: Ocak beslemesini kesmek için mutfaktaki doğalgaz vanasını [E] ile kapat!"),
-			TEXT("Turuncu ışıklı doğalgaz vanasına gidip [E] ile kapat."),
+			TEXT("Doğalgaz vanasına gidip [E] ile kapat."),
 			5.0f, 11.0f, 18.0f, 180, 140));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueCivilians,
 			TEXT("6. Evdeki Sivilleri Güvenle Tahliye Et"),
 			TEXT("KOMUTAN: İçerideki sivilleri [E] ile alıp yeşil tahliye alanına çıkar!"),
-			TEXT("Yeşil ışıklı okun gösterdiği sivilleri dışarıdaki tahliye noktasına taşı."),
+			TEXT("Sivilleri dışarıdaki tahliye noktasına taşı."),
 			6.0f, 13.0f, 20.0f, 200, 120));
 
 		Steps.Add(MakeStep(
@@ -281,42 +281,42 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 			TEXT("KOMUTAN: Elektrik pano yangını! Önce dolaptan [E] ile koruyucu kıyafet ve kaskını giy, sonra [F] ile in!"),
-			TEXT("Koğuştaki mavi ışıklı dolaptan [E] ile giyin, sonra [F] ile garaja in."),
+			TEXT("Koğuştaki kıyafet dolabından [E] ile giyin, sonra [F] ile garaja in."),
 			3.0f, 8.0f, 12.0f, 100, 60));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Elektrik Yangını Olay Yerine İntikal Et"),
-			TEXT("KOMUTAN: Olay yerine ulaş, araçtan [E] ile in ve önce enerjiyi kesmeye hazırlan!"),
-			TEXT("Yeşil okları takip ederek olay yerine park et ve [E] ile in."),
+			TEXT("KOMUTAN: Olay yerine ulaş, araçtan [V] ile in ve önce enerjiyi kesmeye hazırlan!"),
+			TEXT("Yolu takip ederek olay yerine park et ve [V] ile in."),
 			4.0f, 10.0f, 16.0f, 100, 50));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::BreachEntryDoor,
 			TEXT("3. Kilitli Giriş Kapısını Zorla Aç"),
 			TEXT("KOMUTAN: Kapı kilitli! [T] ile ısı testi yapıp [E] basılı tutarak veya [2] Balta ile kapıyı aç!"),
-			TEXT("Turuncu ışıklı kapıya yaklaşıp [E] basılı tut veya [2] Balta ile kır."),
+			TEXT("Kapıya yaklaşıp [E] basılı tut veya [2] Balta ile kır."),
 			4.0f, 10.0f, 16.0f, 160, 80));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffElectricity,
 			TEXT("4. KRİTİK: Önce Ana Elektrik Şalterini Kes"),
-			TEXT("KOMUTAN: AKIM VAR! Su sıkmadan ÖNCE sarı ışıklı ana elektrik şalterini [E] ile kesinlikle kapat!"),
-			TEXT("Giriş holündeki sarı ışıklı elektrik panosuna gidip [E] ile kes."),
+			TEXT("KOMUTAN: AKIM VAR! Su sıkmadan ÖNCE ana elektrik şalterini [E] ile kesinlikle kapat!"),
+			TEXT("Giriş holündeki elektrik panosuna gidip [E] ile kes."),
 			4.0f, 10.0f, 16.0f, 240, 180));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffGas,
 			TEXT("5. Tedbir Amaçlı Doğalgaz Vanasını Kapat"),
 			TEXT("KOMUTAN: Enerji kesildi, şimdi mutfaktaki doğalgaz vanasını da [E] ile emniyete al!"),
-			TEXT("Turuncu ışıklı doğalgaz vanasını [E] ile kapat."),
+			TEXT("Doğalgaz vanasını [E] ile kapat."),
 			5.0f, 11.0f, 18.0f, 160, 100));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueCivilians,
 			TEXT("6. Mahsur Sivilleri Tahliye Et"),
 			TEXT("KOMUTAN: İçerideki sivilleri [E] ile alıp dışarıdaki yeşil tahliye bölgesine taşı!"),
-			TEXT("Yeşil ışıklı okun gösterdiği sivilleri tahliye alanına götür."),
+			TEXT("Sivilleri tahliye alanına götür."),
 			6.0f, 13.0f, 20.0f, 200, 120));
 
 		Steps.Add(MakeStep(
@@ -342,49 +342,49 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 			TEXT("KOMUTAN: Doğalgaz kaçağı ve patlama riski! Önce dolaptan [E] ile SCBA ve kıyafetini giy, sonra [F] ile in!"),
-			TEXT("Koğuştaki mavi ışıklı dolaptan [E] ile tam teçhizat giy, sonra [F] ile direkten in."),
+			TEXT("Koğuştaki kıyafet dolabından [E] ile tam teçhizat giy, sonra [F] ile direkten in."),
 			3.0f, 8.0f, 12.0f, 100, 80));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Gaz Kaçağı Adresine Güvenli İntikal Et"),
 			TEXT("KOMUTAN: Aracı güvenli mesafeye park et, kıvılcım çıkarmadan hızla binaya yaklaş!"),
-			TEXT("Yeşil okları takip edip apartman önüne park et ve [E] ile in."),
+			TEXT("Yolu takip edip apartman önüne park et ve [V] ile in."),
 			4.0f, 10.0f, 16.0f, 100, 50));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::BreachEntryDoor,
 			TEXT("3. Kilitli Giriş Kapısını Zorla Aç"),
 			TEXT("KOMUTAN: Kapı kapalı! Önce [T] ile ısı testi yap, sonra [E] basılı tutarak kapıyı aç!"),
-			TEXT("Turuncu ışıklı kapıya yaklaşıp [E] basılı tut veya [2] Balta ile aç."),
+			TEXT("Kapıya yaklaşıp [E] basılı tut veya [2] Balta ile aç."),
 			4.0f, 10.0f, 16.0f, 160, 80));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffGas,
 			TEXT("4. KRİTİK: Önce Ana Doğalgaz Vanasını Kapat"),
-			TEXT("KOMUTAN: PATLAMA RİSKİ! İlk iş mutfaktaki turuncu ışıklı ANA DOĞALGAZ VANASINI [E] ile kapat!"),
-			TEXT("Mutfaktaki turuncu ışıklı doğalgaz vanasına koşup [E] ile kapat."),
+			TEXT("KOMUTAN: PATLAMA RİSKİ! İlk iş mutfaktaki ANA DOĞALGAZ VANASINI [E] ile kapat!"),
+			TEXT("Mutfaktaki doğalgaz vanasına koşup [E] ile kapat."),
 			4.0f, 10.0f, 16.0f, 240, 180));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffElectricity,
 			TEXT("5. Sonra Ana Elektrik Şalterini Kapat"),
 			TEXT("KOMUTAN: Gaz kesildi! Kıvılcım riskini sıfırlamak için ana elektrik şalterini [E] ile indir!"),
-			TEXT("Giriş holündeki sarı ışıklı elektrik panosunu [E] ile kapat."),
+			TEXT("Giriş holündeki elektrik panosunu [E] ile kapat."),
 			5.0f, 11.0f, 18.0f, 180, 140));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueCivilians,
 			TEXT("6. Gazdan Etkilenen Sivilleri Tahliye Et"),
 			TEXT("KOMUTAN: İçerideki sivilleri [E] ile alıp dışarıdaki temiz havaya (tahliye alanına) çıkar!"),
-			TEXT("Yeşil ışıklı okun gösterdiği sivilleri dışarıdaki tahliye alanına götür."),
+			TEXT("Sivilleri dışarıdaki tahliye alanına götür."),
 			6.0f, 13.0f, 20.0f, 220, 120));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ExtinguishFires,
 			TEXT("7. Alev Odaklarını Kuru Toz/Su ile Söndür"),
 			TEXT("KOMUTAN: [R] ile hortumu çek, [Q] ile önerilen maddeyi seçip kalan alevleri söndür!"),
-			TEXT("Kamyondan [R] ile hortum çekip kırmızı ışıklı alevleri söndür."),
+			TEXT("Kamyondan [R] ile hortum çekip alevleri söndür."),
 			6.0f, 13.0f, 20.0f, 220, 100));
 
 		Steps.Add(MakeStep(
@@ -403,49 +403,49 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 			EPriorityTaskType::EquipTurnoutGear,
 			TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
 			TEXT("KOMUTAN: Gece çoklu kurtarma ihbarı! Önce dolaptan [E] ile SCBA, kask feneri ve kıyafetini giy!"),
-			TEXT("Koğuştaki mavi ışıklı dolaptan [E] ile giyin, sonra [F] ile direkten in."),
+			TEXT("Koğuştaki kıyafet dolabından [E] ile giyin, sonra [F] ile direkten in."),
 			3.0f, 8.0f, 12.0f, 100, 60));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::EnsureSafetyAndApproach,
 			TEXT("2. Gece Olay Yerine Güvenli İntikal Et"),
-			TEXT("KOMUTAN: Sirenleri aç, yeşil okları takip ederek apartman önüne park et ve [E] ile in!"),
-			TEXT("Yeşil okları takip ederek apartman önüne park et ve [E] ile in."),
+			TEXT("KOMUTAN: Sirenleri aç, yolu takip ederek apartman önüne park et ve [V] ile in!"),
+			TEXT("Yolu takip ederek apartman önüne park et ve [V] ile in."),
 			4.0f, 10.0f, 16.0f, 100, 50));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::BreachEntryDoor,
 			TEXT("3. Kilitli Apartman Kapısını Zorla Aç"),
 			TEXT("KOMUTAN: Gece operasyonu! Önce [T] ile kapı ısısını kontrol et, sonra [E] basılı tut veya [2] Balta ile aç!"),
-			TEXT("Turuncu ışıklı kapıya yaklaş: [T] Isı Testi -> [E] Basılı Tut veya [2] Balta."),
+			TEXT("Kapıya yaklaş: [T] Isı Testi -> [E] Basılı Tut veya [2] Balta."),
 			4.0f, 10.0f, 16.0f, 160, 80));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffElectricity,
 			TEXT("4. Önce Ana Elektrik Şalterini Kapat"),
-			TEXT("KOMUTAN: Giriş holündeki sarı ışıklı elektrik şalterini [E] ile kapat!"),
-			TEXT("Sarı ışıklı elektrik panosuna gidip [E] ile kapat."),
+			TEXT("KOMUTAN: Giriş holündeki elektrik şalterini [E] ile kapat!"),
+			TEXT("Elektrik panosuna gidip [E] ile kapat."),
 			5.0f, 11.0f, 18.0f, 180, 140));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ShutOffGas,
 			TEXT("5. Sonra Ana Doğalgaz Vanasını Kapat"),
-			TEXT("KOMUTAN: Mutfaktaki turuncu ışıklı doğalgaz vanasını [E] ile kapat!"),
-			TEXT("Turuncu ışıklı doğalgaz vanasını [E] ile kapat."),
+			TEXT("KOMUTAN: Mutfaktaki doğalgaz vanasını [E] ile kapat!"),
+			TEXT("Doğalgaz vanasını [E] ile kapat."),
 			5.0f, 11.0f, 18.0f, 180, 140));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::RescueCivilians,
 			TEXT("6. Termal Kamera [3] ile Tüm Sivilleri Kurtar"),
 			TEXT("KOMUTAN: Karanlıkta [3] ile TERMAL KAMERAYI aç! Tüm mahsur sivilleri bulup yeşil tahliye alanına taşı!"),
-			TEXT("[3] Termal Kamerayı kullan, yeşil ışıklı okun gösterdiği tüm sivilleri tahliye alanına götür."),
+			TEXT("[3] Termal Kamerayı kullan, tüm sivilleri tahliye alanına götür."),
 			5.0f, 12.0f, 18.0f, 260, 120));
 
 		Steps.Add(MakeStep(
 			EPriorityTaskType::ExtinguishFires,
 			TEXT("7. Daire Yangınlarını Basınç Su ile Söndür"),
 			TEXT("KOMUTAN: Tüm canlar güvende! [R] ile hortumu çekip kalan yangınları söndür!"),
-			TEXT("Kamyondan [R] hortum çekip kırmızı ışıklı yangınları söndür."),
+			TEXT("Kamyondan [R] hortum çekip yangınları söndür."),
 			6.0f, 13.0f, 20.0f, 220, 100));
 
 		Steps.Add(MakeStep(
@@ -463,50 +463,50 @@ TArray<FPriorityStepDef> UMissionPriorityDataAsset::BuildDefaultPriorityStepsFor
 	Steps.Add(MakeStep(
 		EPriorityTaskType::EquipTurnoutGear,
 		TEXT("1. İtfaiye Kıyafeti, SCBA ve Kaskı Giy"),
-		TEXT("KOMUTAN: Gül Apartmanı yangın ihbarı! Önce mavi ışıklı kırmızı dolaptan [E] ile kıyafet, SCBA ve kaskını giy!"),
-		TEXT("Koğuştaki mavi ışıklı kırmızı dolaba git ve [E] ile giyin, sonra [F] ile direkten in."),
+		TEXT("KOMUTAN: Gül Apartmanı yangın ihbarı! Önce kırmızı kıyafet dolabından [E] ile kıyafet, SCBA ve kaskını giy!"),
+		TEXT("Koğuştaki kırmızı kıyafet dolabına git ve [E] ile giyin, sonra [F] ile direkten in."),
 		3.0f, 8.0f, 12.0f, 100, 60));
 
 	Steps.Add(MakeStep(
 		EPriorityTaskType::EnsureSafetyAndApproach,
 		TEXT("2. Gül Apartmanına Güvenli İntikal"),
 		TEXT("KOMUTAN: Teçhizat hazır! İstasyon direğinden [F] ile inip itfaiye aracıyla Gül Apartmanı'na intikal et!"),
-		TEXT("Yeşil yol oklarını takip ederek apartman önüne park et ve [E] ile araçtan in."),
+		TEXT("Yolu takip ederek apartman önüne park et ve [V] ile araçtan in."),
 		4.0f, 10.0f, 16.0f, 100, 50));
 
 	Steps.Add(MakeStep(
 		EPriorityTaskType::BreachEntryDoor,
 		TEXT("3. Kilitli Apartman Kapısını Zorla Aç"),
 		TEXT("KOMUTAN: Daire kapısı ısıdan sıkışmış ve kilitli! Önce [T] ile ısı kontrolü yap, sonra [E] basılı tutarak veya [2] Balta ile kapıyı aç!"),
-		TEXT("Turuncu ışıklı apartman giriş kapısına yaklaş: [T] Isı Testi -> [E] Basılı Tut (veya [2] Balta + Sol Tık)."),
+		TEXT("Apartman giriş kapısına yaklaş: [T] Isı Testi -> [E] Basılı Tut (veya [2] Balta + Sol Tık)."),
 		4.0f, 10.0f, 16.0f, 160, 80));
 
 	Steps.Add(MakeStep(
 		EPriorityTaskType::ShutOffElectricity,
 		TEXT("4. Önce Ana Elektrik Şalterini Kapat"),
 		TEXT("KOMUTAN: İçeri girdin! İLK ÖNCELİK ELEKTRİK: Giriş holündeki ana elektrik şalterini [E] ile indir!"),
-		TEXT("Giriş holü duvarındaki sarı ışıklı elektrik panosuna gidip [E] ile şalteri kapat."),
+		TEXT("Giriş holü duvarındaki elektrik panosuna gidip [E] ile şalteri kapat."),
 		5.0f, 11.0f, 18.0f, 180, 140));
 
 	Steps.Add(MakeStep(
 		EPriorityTaskType::ShutOffGas,
 		TEXT("5. Sonra Ana Doğalgaz Vanasını Kapat"),
 		TEXT("KOMUTAN: Elektrik kesildi! Şimdi patlama riskini önlemek için mutfaktaki ANA DOĞALGAZ VANASINI [E] ile kapat!"),
-		TEXT("Mutfak hattındaki turuncu ışıklı doğalgaz vanasına gidip [E] ile kapat."),
+		TEXT("Mutfak hattındaki doğalgaz vanasına gidip [E] ile kapat."),
 		5.0f, 11.0f, 18.0f, 180, 140));
 
 	Steps.Add(MakeStep(
 		EPriorityTaskType::RescueCivilians,
 		TEXT("6. Mahsur Sivilleri Kurtar & Tahliye Et"),
 		TEXT("KOMUTAN: Enerji ve gaz kesildi! İçerideki sivilleri [E] ile omuzla ve dışarıdaki yeşil tahliye alanına taşı!"),
-		TEXT("Yeşil ışıklı okun gösterdiği sivillere yaklaş, [E] ile al ve dışarıdaki ambulans bölgesine götür."),
+		TEXT("Sivillere yaklaş, [E] ile al ve dışarıdaki ambulans bölgesine götür."),
 		6.0f, 13.0f, 20.0f, 220, 120));
 
 	Steps.Add(MakeStep(
 		EPriorityTaskType::ExtinguishFires,
 		TEXT("7. Doğru Maddeyle Yangınları Söndür"),
 		TEXT("KOMUTAN: [R] ile itfaiye aracından hortumu çek, [Q] ile SU seç ve tüm yangın odaklarını söndür!"),
-		TEXT("Hortum elinde değilse kamyondan [R] ile çek, ardından kırmızı ışıklı alevleri söndür."),
+		TEXT("Hortum elinde değilse kamyondan [R] ile çek, ardından alevleri söndür."),
 		6.0f, 13.0f, 20.0f, 220, 100));
 
 	Steps.Add(MakeStep(

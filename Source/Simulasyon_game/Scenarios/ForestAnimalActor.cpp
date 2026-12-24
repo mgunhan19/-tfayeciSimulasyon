@@ -9,11 +9,15 @@
 #include "EvacuationZone.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
 #include "Components/PointLightComponent.h"
 #include "Components/AudioComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "DrawDebugHelpers.h"
@@ -26,6 +30,13 @@ AForestAnimalActor::AForestAnimalActor()
 	RootComponent = CollisionSphere;
 	CollisionSphere->SetSphereRadius(55.0f);
 	CollisionSphere->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
+
+	RealMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("RealMesh"));
+	RealMesh->SetupAttachment(RootComponent);
+	RealMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f)); // Paketteki hayvanlar +Y yönüne bakar
+	RealMesh->SetCollisionProfileName(TEXT("NoCollision"));
+	RealMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	RealMesh->bReceivesDecals = false;
 
 	BodyPivot = CreateDefaultSubobject<USceneComponent>(TEXT("BodyPivot"));
 	BodyPivot->SetupAttachment(RootComponent);
@@ -118,7 +129,7 @@ AForestAnimalActor::AForestAnimalActor()
 	BurnFlameNiagara = CreateDefaultSubobject<UNiagaraComponent>(TEXT("BurnFlameNiagara"));
 	BurnFlameNiagara->SetupAttachment(BodyPivot);
 	BurnFlameNiagara->SetRelativeLocation(FVector(0.0f, 0.0f, 18.0f));
-	BurnFlameNiagara->SetRelativeScale3D(FVector(0.85f, 0.85f, 0.85f));
+	BurnFlameNiagara->SetRelativeScale3D(FVector(0.4f));
 	BurnFlameNiagara->bAutoActivate = false;
 
 	BurnSparksNiagara = CreateDefaultSubobject<UNiagaraComponent>(TEXT("BurnSparksNiagara"));
@@ -155,6 +166,16 @@ void AForestAnimalActor::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Kamera canlılara çarpıp sıçramasın
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		TInlineComponentArray<UPrimitiveComponent*> Parts(this);
+		for (UPrimitiveComponent* Part : Parts)
+		{
+			Part->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		}
+	}));
+
 	Health = MaxHealth;
 	BaseGroundZ = GetActorLocation().Z;
 	AnimTime = FMath::FRandRange(0.0f, 10.0f);
@@ -184,7 +205,7 @@ void AForestAnimalActor::BeginPlay()
 
 	if (BurnFlameNiagara)
 	{
-		if (UNiagaraSystem* FlameSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Flame.NS_Fire_Flame")))
+		if (UNiagaraSystem* FlameSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/M5VFXVOL2/Niagara/Reference/Fireloop/2_Nbonefire3_pt.2_Nbonefire3_pt")))
 		{
 			BurnFlameNiagara->SetAsset(FlameSys);
 		}
@@ -192,7 +213,7 @@ void AForestAnimalActor::BeginPlay()
 	}
 	if (BurnSparksNiagara)
 	{
-		if (UNiagaraSystem* SparkSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Fire_Sparks.NS_Fire_Sparks")))
+		if (UNiagaraSystem* SparkSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Kivilcim.NS_Kivilcim")))
 		{
 			BurnSparksNiagara->SetAsset(SparkSys);
 		}
@@ -200,10 +221,8 @@ void AForestAnimalActor::BeginPlay()
 	}
 	if (BurnFlameCoreMesh)
 	{
-		if (UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")))
-		{
-			BurnFlameCoreMesh->SetStaticMesh(Cone);
-		}
+		// Alev görüntüsünü yalnızca parçacıklar verir; koni model kullanılmaz
+		BurnFlameCoreMesh->SetStaticMesh(nullptr);
 		if (UMaterialInterface* FireMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/VFX/M_PhotorealFire.M_PhotorealFire")))
 		{
 			BurnFlameCoreMesh->SetMaterial(0, FireMat);
@@ -226,8 +245,181 @@ void AForestAnimalActor::SetSpecies(EForestAnimalSpecies NewSpecies)
 	BuildVisualAppearance();
 }
 
+bool AForestAnimalActor::TryBuildRealAppearance()
+{
+	if (!RealMesh) return false;
+
+	const FString Root = TEXT("/Game/AnimalVarietyPack/");
+	auto LoadAnim = [&Root](const FString& Folder, const FString& Name) -> UAnimSequence*
+	{
+		return LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%s%s/Animations/%s.%s"), *Root, *Folder, *Name, *Name));
+	};
+
+	FString Folder = TEXT("DeerStagAndDoe");
+	FString MeshName = TEXT("SK_DeerStag");
+	FString Prefix = TEXT("ANIM_DeerStag_");
+	FString GrazeName = TEXT("IdleGraze");
+	FString RunName = TEXT("Run");
+	FString DeathName = TEXT("Death");
+	float Scale = 1.0f;
+
+	switch (Species)
+	{
+	case EForestAnimalSpecies::Deer:
+		// Haritadaki geyiklerin biri boynuzlu erkek, diğeri dişi olsun
+		if (GetFName().GetNumber() % 2 == 1)
+		{
+			MeshName = TEXT("SK_DeerDoe");
+			Prefix = TEXT("ANIM_DeerDoe_");
+		}
+		WalkSpeed = 130.0f;
+		FleeSpeed = 460.0f;
+		RealWalkAnimSpeed = 130.0f;
+		RealRunAnimSpeed = 620.0f;
+		BaseBodyZ = 96.0f;
+		break;
+
+	case EForestAnimalSpecies::Rabbit:
+		// Gerçekçi tavşan modeli yok: bu türün yerini yavru geyik alır
+		MeshName = TEXT("SK_DeerDoe");
+		Prefix = TEXT("ANIM_DeerDoe_");
+		Scale = 0.56f;
+		WalkSpeed = 95.0f;
+		FleeSpeed = 380.0f;
+		RealWalkAnimSpeed = 74.0f;
+		RealRunAnimSpeed = 350.0f;
+		BaseBodyZ = 54.0f;
+		break;
+
+	case EForestAnimalSpecies::Fox:
+		Folder = TEXT("Fox");
+		MeshName = TEXT("SK_Fox");
+		Prefix = TEXT("ANIM_Fox_");
+		GrazeName = TEXT("IdleBreathe");
+		WalkSpeed = 95.0f;
+		FleeSpeed = 420.0f;
+		RealWalkAnimSpeed = 85.0f;
+		RealRunAnimSpeed = 420.0f;
+		BaseBodyZ = 34.0f;
+		break;
+
+	case EForestAnimalSpecies::Bird:
+		Folder = TEXT("Crow");
+		MeshName = TEXT("SK_Crow");
+		Prefix = TEXT("ANIM_Crow_");
+		GrazeName = TEXT("EatSomething");
+		RunName = TEXT("Fly");
+		DeathName = TEXT("DeathGrounded");
+		WalkSpeed = 260.0f;
+		FleeSpeed = 520.0f;
+		RealWalkAnimSpeed = 260.0f;
+		RealRunAnimSpeed = 400.0f;
+		BaseBodyZ = BirdFlightHeight;
+		break;
+	}
+
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s%s/Meshes/%s.%s"), *Root, *Folder, *MeshName, *MeshName));
+	if (!Mesh) return false;
+
+	RealMesh->SetSkeletalMeshAsset(Mesh);
+	RealMesh->SetRelativeScale3D(FVector(Scale));
+	RealMesh->SetVisibility(true);
+
+	RunAnim = LoadAnim(Folder, Prefix + RunName);
+	WalkAnim = (Species == EForestAnimalSpecies::Bird) ? RunAnim : LoadAnim(Folder, Prefix + TEXT("Walk"));
+	GrazeAnim = LoadAnim(Folder, Prefix + GrazeName);
+	LookAnim = LoadAnim(Folder, Prefix + TEXT("IdleLookAround"));
+	DeathAnim = LoadAnim(Folder, Prefix + DeathName);
+	CurrentAnim = nullptr;
+
+	// Yedek (basit şekilli) parçaları tamamen boşalt
+	TInlineComponentArray<UStaticMeshComponent*> Parts(this);
+	for (UStaticMeshComponent* Part : Parts)
+	{
+		if (Part && Part != BurnFlameCoreMesh)
+		{
+			Part->SetStaticMesh(nullptr);
+			Part->SetVisibility(false);
+		}
+	}
+
+	BodyPivot->SetRelativeLocation(FVector(0.0f, 0.0f, BaseBodyZ));
+	BodyPivot->SetRelativeRotation(FRotator::ZeroRotator);
+	if (Species == EForestAnimalSpecies::Bird)
+	{
+		RealMesh->SetRelativeLocation(FVector(0.0f, 0.0f, BirdHeight));
+	}
+	PlayRealAnim(GrazeAnim, true, 1.0f);
+	return true;
+}
+
+void AForestAnimalActor::PlayRealAnim(UAnimSequence* Anim, bool bLoop, float Rate)
+{
+	if (!RealMesh || !Anim) return;
+	if (CurrentAnim != Anim)
+	{
+		CurrentAnim = Anim;
+		RealMesh->PlayAnimation(Anim, bLoop);
+		if (bLoop)
+		{
+			// Sürüdeki hayvanlar aynı anda aynı hareketi yapmasın
+			RealMesh->SetPosition(FMath::FRandRange(0.0f, Anim->GetPlayLength()), false);
+		}
+	}
+	RealMesh->SetPlayRate(Rate);
+}
+
+void AForestAnimalActor::UpdateRealAnimation(float DeltaTime)
+{
+	AnimTime += DeltaTime * 2.4f; // Alev titremesi de bu sayacı kullanır
+
+	const bool bBird = (Species == EForestAnimalSpecies::Bird);
+	const bool bDead = (AIState == EForestAnimalAIState::Dead);
+	const bool bMoving = !bDead && AIState != EForestAnimalAIState::Rescued && AIState != EForestAnimalAIState::Grazing
+		&& AIState != EForestAnimalAIState::Trapped && CurrentMoveSpeed > 15.0f;
+
+	if (bBird)
+	{
+		// Hareket ederken havada uçar, durunca yere konar
+		BirdHeight = FMath::FInterpTo(BirdHeight, bMoving ? BirdFlightHeight : 0.0f, DeltaTime, bMoving ? 1.6f : 2.4f);
+		const float Bob = (BirdHeight > 40.0f) ? FMath::Sin(AnimTime) * 6.0f : 0.0f;
+		RealMesh->SetRelativeLocation(FVector(0.0f, 0.0f, BirdHeight + Bob));
+		BodyPivot->SetRelativeLocation(FVector(0.0f, 0.0f, BirdHeight + 12.0f));
+	}
+
+	if (bDead)
+	{
+		PlayRealAnim(DeathAnim, false, 1.0f);
+		return;
+	}
+	if (bBird && (bMoving || BirdHeight > 14.0f))
+	{
+		PlayRealAnim(RunAnim, true, FMath::Clamp(CurrentMoveSpeed / RealRunAnimSpeed, 0.9f, 1.5f));
+		return;
+	}
+	if (bMoving)
+	{
+		// Yürüyüş ile koşu arasında sürekli gidip gelmemesi için iki ayrı eşik
+		const float RunThreshold = (CurrentAnim == RunAnim) ? WalkSpeed * 1.3f : WalkSpeed * 1.7f;
+		if (CurrentMoveSpeed > RunThreshold)
+		{
+			PlayRealAnim(RunAnim, true, FMath::Clamp(CurrentMoveSpeed / RealRunAnimSpeed, 0.6f, 1.6f));
+		}
+		else
+		{
+			PlayRealAnim(WalkAnim, true, FMath::Clamp(CurrentMoveSpeed / RealWalkAnimSpeed, 0.5f, 1.8f));
+		}
+		return;
+	}
+	PlayRealAnim((AIState == EForestAnimalAIState::Grazing) ? GrazeAnim : LookAnim, true, (AIState == EForestAnimalAIState::Trapped) ? 1.5f : 1.0f);
+}
+
 void AForestAnimalActor::BuildVisualAppearance()
 {
+	bUsingRealMesh = TryBuildRealAppearance();
+	if (bUsingRealMesh) return;
+	if (RealMesh) RealMesh->SetVisibility(false);
+
 	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	UStaticMesh* ConeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
@@ -692,23 +884,6 @@ void AForestAnimalActor::Tick(float DeltaTime)
 	UpdateHealthAndBurning(DeltaTime);
 	UpdateProceduralAnimation(DeltaTime);
 
-	// Oyuncu yakındayken durum etiketi
-	if (UWorld* World = GetWorld())
-	{
-		if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0))
-		{
-			if (FVector::Dist2D(PlayerPawn->GetActorLocation(), GetActorLocation()) < 1600.0f)
-			{
-				const FColor TagCol = bIsOnFire ? FColor::Red
-					: ((AIState == EForestAnimalAIState::Trapped) ? FColor::Orange
-						: ((AIState == EForestAnimalAIState::GuidedToSafety) ? FColor::Green : FColor::Yellow));
-				const FString BurnTag = bIsOnFire ? TEXT(" [🔥 YANIYOR - HORTUMLA SÖNDÜR!]") : TEXT("");
-				DrawDebugString(World, GetActorLocation() + FVector(0, 0, 125.0f),
-					FString::Printf(TEXT("🦌 %s | %s | Sağlık: %%%.0f%s"), *GetSpeciesDisplayName(), *GetStateDisplayName(), GetHealthRatio() * 100.0f, *BurnTag),
-					nullptr, TagCol, 0.05f, false, 0.85f);
-			}
-		}
-	}
 }
 
 void AForestAnimalActor::UpdateAI(float DeltaTime)
@@ -780,10 +955,10 @@ void AForestAnimalActor::UpdateAI(float DeltaTime)
 
 		if (bPlayerNearForest && PanicSoundCooldown <= 0.0f)
 		{
-			PanicSoundCooldown = FMath::FRandRange(6.0f, 11.0f);
-			if (USoundWave* PanicSnd = UFireAudioHelper::GetAnimalPanicSound())
+			PanicSoundCooldown = FMath::FRandRange(9.0f, 20.0f);
+			if (USoundWave* PanicSnd = UFireAudioHelper::GetAnimalCallSound(static_cast<int32>(Species)))
 			{
-				UGameplayStatics::PlaySoundAtLocation(this, PanicSnd, GetActorLocation(), 0.75f * UFireAudioHelper::GetEffectiveVolume(), FMath::FRandRange(0.9f, 1.15f));
+				UGameplayStatics::PlaySoundAtLocation(this, PanicSnd, GetActorLocation(), 0.6f * UFireAudioHelper::GetEffectiveVolume(), FMath::FRandRange(0.94f, 1.08f) * (Species == EForestAnimalSpecies::Rabbit ? 1.35f : 1.0f));
 			}
 		}
 		return;
@@ -998,6 +1173,12 @@ void AForestAnimalActor::UpdateHealthAndBurning(float DeltaTime)
 void AForestAnimalActor::UpdateProceduralAnimation(float DeltaTime)
 {
 	if (!BodyPivot) return;
+
+	if (bUsingRealMesh)
+	{
+		UpdateRealAnimation(DeltaTime);
+		return;
+	}
 
 	if (AIState == EForestAnimalAIState::Dead)
 	{
@@ -1242,7 +1423,7 @@ void AForestAnimalActor::IgniteAnimal()
 	{
 		BurnLight->SetIntensity(42.0f);
 	}
-	if (USoundWave* PanicSnd = UFireAudioHelper::GetAnimalPanicSound())
+	if (USoundWave* PanicSnd = UFireAudioHelper::GetAnimalCallSound(static_cast<int32>(Species)))
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, PanicSnd, GetActorLocation(), 1.0f * UFireAudioHelper::GetEffectiveVolume(), 1.1f);
 	}
@@ -1323,7 +1504,7 @@ FString AForestAnimalActor::GetSpeciesDisplayName() const
 	{
 	case EForestAnimalSpecies::Deer:   return TEXT("Geyik");
 	case EForestAnimalSpecies::Fox:    return TEXT("Tilki");
-	case EForestAnimalSpecies::Rabbit: return TEXT("Tavşan");
+	case EForestAnimalSpecies::Rabbit: return bUsingRealMesh ? TEXT("Yavru Geyik") : TEXT("Tavşan");
 	case EForestAnimalSpecies::Bird:   return TEXT("Orman Kuşu");
 	default:                           return TEXT("Hayvan");
 	}

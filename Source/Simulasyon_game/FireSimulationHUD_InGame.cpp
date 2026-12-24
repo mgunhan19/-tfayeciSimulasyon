@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Oyun içi ekran: görev kartı, mesajlar, yaşam göstergeleri, araç göstergesi, hedef işareti.
+// Oyun içi ekran: görev kartı, mesajlar, yaşam göstergeleri, araç göstergesi, hedef işareti, görev sonu.
 
 #include "FireSimulationHUD.h"
 #include "FireMissionManager.h"
+#include "FireSimGameInstance.h"
+#include "Scenarios/ScenarioDataAsset.h"
 #include "FirefighterCharacter.h"
 #include "FireExtinguisher.h"
 #include "FireActor.h"
@@ -26,7 +28,9 @@
 #include "CanvasItem.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 namespace FireHudStyle
 {
@@ -44,7 +48,7 @@ namespace FireHudStyle
 	static bool IsKeyToken(const FString& Token)
 	{
 		static const TSet<FString> Keys = {
-			TEXT("E"), TEXT("R"), TEXT("F"), TEXT("K"), TEXT("H"), TEXT("T"), TEXT("Q"), TEXT("J"), TEXT("N"), TEXT("M"),
+			TEXT("E"), TEXT("V"), TEXT("R"), TEXT("F"), TEXT("K"), TEXT("H"), TEXT("T"), TEXT("Q"), TEXT("J"), TEXT("N"), TEXT("M"),
 			TEXT("P"), TEXT("U"), TEXT("C"), TEXT("X"), TEXT("W"), TEXT("S"), TEXT("1"), TEXT("2"), TEXT("3"),
 			TEXT("W/S"), TEXT("S/F"), TEXT("TAB"), TEXT("ESC") };
 		return Keys.Contains(Token);
@@ -68,7 +72,7 @@ namespace FireHudStyle
 		}
 		Out.ReplaceInline(TEXT("[!]"), TEXT(""));
 		Out.ReplaceInline(TEXT("[OK]"), TEXT(""));
-		Out.ReplaceInline(TEXT("[TELSIZ]"), TEXT(""));
+		Out.ReplaceInline(TEXT("[TELSİZ]"), TEXT(""));
 		Out.TrimStartAndEndInline();
 		return Out;
 	}
@@ -581,7 +585,7 @@ FString AFireSimulationHUD::GetNearbyInteractionText(AFireMissionManager* Manage
 				if (DistToTruck < 600.0f)
 				{
 					NearbyInteractionText = Firefighter->bHasEquippedTurnoutGear
-						? TEXT("[E] İtfaiye aracına bin")
+						? TEXT("[V] İtfaiye aracına bin")
 						: TEXT("Önce kırmızı dolaptan kıyafet ve kask giyin");
 					break;
 				}
@@ -734,7 +738,7 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 	Tank(Y + 14.0f * S, TEXT("Su"), Truck->GetWaterTankRatio(), Truck->CurrentWaterTankLiters, FireHudStyle::Blue);
 	Tank(Y + 38.0f * S, TEXT("Köpük"), Truck->GetFoamTankRatio(), Truck->CurrentFoamTankLiters, FireHudStyle::White);
 
-	const FString Keys = FString::Printf(TEXT("[E] İn   [H] Siren %s   [C] Kamera   [P] Pompa %.0f bar   [U] Hidrant %s"),
+	const FString Keys = FString::Printf(TEXT("[V] İn   [H] Siren %s   [C] Kamera   [P] Pompa %.0f bar   [U] Hidrant %s"),
 		Truck->bSirensActive ? TEXT("açık") : TEXT("kapalı"), Truck->PumpPressureBar,
 		Truck->bConnectedToHydrant ? TEXT("bağlı") : TEXT("bağlı değil"));
 	HudRichText(X + 22.0f * S, Y + 74.0f * S, Keys, 13.0f, FireHudStyle::White, false, true);
@@ -742,7 +746,8 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 
 void AFireSimulationHUD::DrawObjectiveMarker(AFireMissionManager* Manager)
 {
-	if (Manager->GuidanceLevelIndex >= 2 || !Manager->bHasPriorityTargetLocation) return;
+	// Yön okları yalnızca istasyonda gösterilir
+	if (Manager->GuidanceLevelIndex >= 2 || !Manager->bHasPriorityTargetLocation || Manager->bLeftStation || Manager->bArrivedAtScene) return;
 
 	const float S = HudScale();
 	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
@@ -903,4 +908,202 @@ void AFireSimulationHUD::DrawCrosshair()
 	const float R = 2.5f * S;
 	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), CX - R - 1.0f, CY - R - 1.0f, R * 2.0f + 2.0f, R * 2.0f + 2.0f);
 	DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.90f), CX - R, CY - R, R * 2.0f, R * 2.0f);
+}
+
+// ----------------- GÖREV SONU -----------------
+
+void AFireSimulationHUD::GoToMainMenu()
+{
+	UGameplayStatics::SetGamePaused(GetWorld(), false);
+	if (UFireSimGameInstance* GI = Cast<UFireSimGameInstance>(GetGameInstance()))
+	{
+		GI->ReturnToMainMenu();
+		return;
+	}
+	UGameplayStatics::OpenLevel(GetWorld(), FName(TEXT("/Game/FireSimulation/Levels/Lvl_MainMenu")));
+}
+
+void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool bVictory)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!Canvas || !Manager || !PC || !EnsureHudFont()) return;
+
+	// Tuşlar: ESC menü, R tekrar, Enter başarıda menü ve başarısızlıkta tekrar
+	const bool bEnter = PC->WasInputKeyJustPressed(EKeys::Enter);
+	if (PC->WasInputKeyJustPressed(EKeys::R) || (bEnter && !bVictory))
+	{
+		Manager->RestartCurrentScenario();
+		return;
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::Escape) || bEnter)
+	{
+		GoToMainMenu();
+		return;
+	}
+
+	PC->bShowMouseCursor = true;
+	float MouseX = -1.0f, MouseY = -1.0f;
+	PC->GetMousePosition(MouseX, MouseY);
+	const bool bClick = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+
+	const float S = HudScale();
+	const FLinearColor Accent = bVictory ? FireHudStyle::Green : FireHudStyle::Red;
+
+	// Yalnızca bu görevde anlamı olan satırlar
+	struct FLine { FString Label; FString Value; FLinearColor Color; };
+	TArray<FLine> Results;
+	TArray<FLine> Mistakes;
+	auto AddLine = [](TArray<FLine>& List, const FString& Label, const FString& Value, const FLinearColor& Color)
+	{
+		FLine Line;
+		Line.Label = Label;
+		Line.Value = Value;
+		Line.Color = Color;
+		List.Add(Line);
+	};
+	auto Clock = [](float Seconds)
+	{
+		const int32 Total = FMath::Max(0, FMath::RoundToInt(Seconds));
+		return FString::Printf(TEXT("%02d:%02d"), Total / 60, Total % 60);
+	};
+	auto DoneColor = [](bool bDone) { return bDone ? FireHudStyle::Green : FireHudStyle::Yellow; };
+
+	AddLine(Results, TEXT("Süre"), Clock(Manager->ElapsedTime), FireHudStyle::White);
+	if (Manager->ArrivalTimeSeconds > 0.0f) AddLine(Results, TEXT("Olay yerine varış"), Clock(Manager->ArrivalTimeSeconds), FireHudStyle::White);
+	if (Manager->TotalFires > 0) AddLine(Results, TEXT("Söndürülen yangın"), FString::Printf(TEXT("%d / %d"), Manager->ExtinguishedFires, Manager->TotalFires), DoneColor(Manager->ExtinguishedFires >= Manager->TotalFires));
+	if (Manager->TotalCivilians > 0) AddLine(Results, TEXT("Kurtarılan sivil"), FString::Printf(TEXT("%d / %d"), Manager->RescuedCivilians, Manager->TotalCivilians), DoneColor(Manager->RescuedCivilians >= Manager->TotalCivilians));
+	if (Manager->TotalForestAnimals > 0) AddLine(Results, TEXT("Kurtarılan hayvan"), FString::Printf(TEXT("%d / %d"), Manager->RescuedForestAnimals, Manager->TotalForestAnimals), DoneColor(Manager->RescuedForestAnimals >= Manager->TotalForestAnimals));
+	if (Manager->bRequiresCatRescue) AddLine(Results, TEXT("Kedi"), Manager->bCatRescued ? TEXT("Kurtarıldı") : TEXT("Kurtarılamadı"), DoneColor(Manager->bCatRescued));
+	if (Manager->bRequiresVehicleExtrication) AddLine(Results, TEXT("Sıkışan sürücü"), Manager->bVehicleDoorCut ? TEXT("Çıkarıldı") : TEXT("Çıkarılamadı"), DoneColor(Manager->bVehicleDoorCut));
+	if (Manager->ElectricPanelActor) AddLine(Results, TEXT("Elektrik"), Manager->bElectricCut ? TEXT("Kesildi") : TEXT("Açık kaldı"), DoneColor(Manager->bElectricCut));
+	if (Manager->GasValveActor) AddLine(Results, TEXT("Doğalgaz"), Manager->bGasCut ? TEXT("Kesildi") : TEXT("Açık kaldı"), DoneColor(Manager->bGasCut));
+	if (Manager->TotalWaterUsedLiters >= 1.0f) AddLine(Results, TEXT("Harcanan su"), FString::Printf(TEXT("%.0f L"), Manager->TotalWaterUsedLiters), FireHudStyle::White);
+	if (Manager->TotalFoamUsedLiters >= 1.0f) AddLine(Results, TEXT("Harcanan köpük"), FString::Printf(TEXT("%.0f L"), Manager->TotalFoamUsedLiters), FireHudStyle::White);
+
+	auto AddMistake = [&](const TCHAR* Label, int32 Count)
+	{
+		if (Count > 0) AddLine(Mistakes, Label, FString::FromInt(Count), FireHudStyle::Red);
+	};
+	AddMistake(TEXT("Yanlış söndürme maddesi"), Manager->WrongAgentMistakeCount);
+	AddMistake(TEXT("Yanlış görev sırası"), Manager->SequenceViolationCount);
+	AddMistake(TEXT("Yeniden tutuşan yangın"), Manager->ReignitionEventsCount);
+	AddMistake(TEXT("Patlayan varil"), Manager->BLEVEExplosionsCount);
+	AddMistake(TEXT("Kaybedilen hayvan"), Manager->LostForestAnimals);
+
+	// Ölçüler: solda sonuçlar, sağda puan ve hatalar
+	const float RowH = 27.0f * S;
+	const float Pad = 34.0f * S;
+	const float HeadH = 118.0f * S;
+	const float FootH = 92.0f * S;
+	const float RightH = 132.0f * S + (1 + FMath::Max(1, Mistakes.Num())) * RowH;
+	const float BodyH = FMath::Max(Results.Num() * RowH, RightH);
+	const float W = 880.0f * S;
+	const float H = HeadH + BodyH + FootH;
+	const float X = (Canvas->SizeX - W) * 0.5f;
+	const float Y = (Canvas->SizeY - H) * 0.5f;
+
+	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.62f), 0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY);
+	DrawRect(FLinearColor(0.012f, 0.020f, 0.042f, 0.95f), X, Y, W, H);
+	DrawRect(Accent, X, Y, W, 5.0f * S);
+
+	// Başlık
+	HudText(X + Pad, Y + 24.0f * S, bVictory ? TEXT("GÖREV TAMAMLANDI") : TEXT("GÖREV BAŞARISIZ"), 32.0f, FireHudStyle::White, true);
+	const FString Scenario = FireHudStyle::Clean(Manager->GetScenarioDisplayName());
+	const FString Sub = (bVictory || Manager->FailureReason.IsEmpty()) ? Scenario : FireHudStyle::Clean(Manager->FailureReason);
+	HudText(X + Pad, Y + 74.0f * S, Sub, 16.0f, bVictory ? FireHudStyle::Dim : FireHudStyle::Yellow, false);
+
+	auto DrawLine2 = [&](const FLine& Line, float LX, float LY, float LW)
+	{
+		HudText(LX, LY, Line.Label, 15.0f, FireHudStyle::White, false);
+		HudText(LX + LW - HudMeasure(Line.Value, 15.0f, true).X, LY, Line.Value, 15.0f, Line.Color, true);
+		DrawRect(FireHudStyle::Track, LX, LY + RowH - 4.0f * S, LW, 1.0f);
+	};
+
+	const float BodyY = Y + HeadH;
+	const float LeftW = 440.0f * S;
+	float RowY = BodyY;
+	for (const FLine& Line : Results)
+	{
+		DrawLine2(Line, X + Pad, RowY, LeftW);
+		RowY += RowH;
+	}
+
+	// Puan
+	const float RX = X + Pad + LeftW + 44.0f * S;
+	const float RW = X + W - Pad - RX;
+	HudText(RX, BodyY, TEXT("PUAN"), 13.0f, FireHudStyle::Dim, true);
+	HudText(RX, BodyY + 16.0f * S, FString::FromInt(Manager->TotalScore), 44.0f, FireHudStyle::Yellow, true);
+	if (bVictory)
+	{
+		// "S (Üstün Başarı)" metninin harfi
+		const FString Grade = Manager->GetScoreGrade().Left(1);
+		HudText(RX + RW - HudMeasure(Grade, 58.0f, true).X, BodyY - 2.0f * S, Grade, 58.0f, FireHudStyle::Green, true);
+
+		const UFireSimGameInstance* GI = Cast<UFireSimGameInstance>(GetGameInstance());
+		if (GI && Manager->ActiveScenarioData)
+		{
+			// Sonuç bu ekrandan önce kaydedilir; en iyi puan bu puana eşitse rekor budur
+			const int32 Best = GI->GetBestScore(Manager->ActiveScenarioData->ScenarioId);
+			const bool bRecord = Manager->TotalScore >= Best;
+			HudText(RX, BodyY + 84.0f * S, bRecord ? FString(TEXT("En iyi puanın")) : FString::Printf(TEXT("En iyi puanın: %d"), Best),
+				15.0f, bRecord ? FireHudStyle::Green : FireHudStyle::Dim, bRecord);
+		}
+	}
+
+	// Hatalar
+	float MY = BodyY + 132.0f * S;
+	HudText(RX, MY, TEXT("HATALAR"), 13.0f, FireHudStyle::Dim, true);
+	MY += RowH;
+	if (Mistakes.Num() == 0)
+	{
+		HudText(RX, MY, TEXT("Hata yapmadın"), 15.0f, FireHudStyle::Green, false);
+	}
+	for (const FLine& Line : Mistakes)
+	{
+		DrawLine2(Line, RX, MY, RW);
+		MY += RowH;
+	}
+
+	// Düğmeler: ana seçenek sarı
+	const float BtnH = 46.0f * S;
+	const float BtnY = Y + H - BtnH - 24.0f * S;
+	const float Gap = 14.0f * S;
+	const float BtnW = (W - Pad * 2.0f - Gap * 2.0f) / 3.0f;
+	auto Button = [&](int32 Index, const FString& Label, const FString& Key, bool bMain)
+	{
+		const float BX = X + Pad + Index * (BtnW + Gap);
+		const bool bHover = MouseX >= BX && MouseX <= BX + BtnW && MouseY >= BtnY && MouseY <= BtnY + BtnH;
+		DrawRect(bMain ? FireHudStyle::Yellow : FireHudStyle::Track, BX, BtnY, BtnW, BtnH);
+		if (bHover)
+		{
+			DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.16f), BX, BtnY, BtnW, BtnH);
+			DrawRect(FireHudStyle::Orange, BX, BtnY + BtnH - 4.0f * S, BtnW, 4.0f * S);
+		}
+		const FLinearColor TextColor = bMain ? FLinearColor(0.02f, 0.02f, 0.03f, 1.0f) : FireHudStyle::White;
+		const FVector2D LabelDim = HudMeasure(Label, 17.0f, true);
+		const float KeyW = Key.IsEmpty() ? 0.0f : (HudMeasure(Key, 12.0f, true).X + 10.0f * S);
+		const float TX = BX + (BtnW - LabelDim.X - KeyW) * 0.5f;
+		HudText(TX, BtnY + (BtnH - LabelDim.Y) * 0.5f, Label, 17.0f, TextColor, true);
+		if (!Key.IsEmpty())
+		{
+			HudText(TX + LabelDim.X + 10.0f * S, BtnY + (BtnH - HudMeasure(Key, 12.0f, true).Y) * 0.5f, Key, 12.0f, bMain ? TextColor : FireHudStyle::Dim, true);
+		}
+		return bHover && bClick;
+	};
+	const bool bMenu = Button(bVictory ? 0 : 1, TEXT("Ana menü"), bVictory ? TEXT("ENTER") : TEXT("ESC"), bVictory);
+	const bool bRetry = Button(bVictory ? 1 : 0, TEXT("Tekrar oyna"), TEXT("R"), !bVictory);
+	const bool bQuit = Button(2, TEXT("Oyundan çık"), TEXT(""), false);
+
+	if (bMenu)
+	{
+		GoToMainMenu();
+	}
+	else if (bRetry)
+	{
+		Manager->RestartCurrentScenario();
+	}
+	else if (bQuit)
+	{
+		UKismetSystemLibrary::QuitGame(GetWorld(), PC, EQuitPreference::Quit, false);
+	}
 }

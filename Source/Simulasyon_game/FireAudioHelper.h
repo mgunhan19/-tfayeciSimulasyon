@@ -69,104 +69,125 @@ public:
 	// ----------------- YANGIN SESLERİ (KATMANLI) -----------------
 	/** Alçak frekanslı sıcak yangın uğultusu (Katman 1) */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireRumbleSound();
+	static USoundWave* GetFireRumbleSound();
 
 	/** Parlak ve net ahşap/alev çıtırtısı (Katman 2) */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireCrackleSound();
+	static USoundWave* GetFireCrackleSound();
 
 	/** Rastgele alev patlaması / kor çıtlaması (Katman 3 - Tek seferlik) */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFirePopSound();
+	static USoundWave* GetFirePopSound();
 
 	/** Alev üflemesi / Backdraft parlaması */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireWhooshSound();
+	static USoundWave* GetFireWhooshSound();
 
 	/** Tam spektrumlu birleşik yangın döngüsü (geriye dönük uyumluluk) */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireLoopSound();
+	static USoundWave* GetFireLoopSound();
 
 	/** Ateşe su/köpük temas ettiğinde çıkan buhar cızırtısı */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireSizzleSound();
+	static USoundWave* GetFireSizzleSound();
 
 	/** Yangının tamamen söndüğü an çıkan buhar/sönme sesi */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireExtinguishedSound();
+	static USoundWave* GetFireExtinguishedSound();
 
 	// ----------------- SÖNDÜRME & EKİPMAN SESLERİ -----------------
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetExtinguisherSpraySound();
+	static USoundWave* GetExtinguisherSpraySound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetHoseWaterSpraySound();
+	static USoundWave* GetHoseWaterSpraySound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFoamSpraySound();
+	static USoundWave* GetFoamSpraySound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetDryChemSpraySound();
+	static USoundWave* GetDryChemSpraySound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetRadioStaticSound();
+	static USoundWave* GetRadioStaticSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetSCBABreathSound();
+	static USoundWave* GetSCBABreathSound();
 
 	/** NFPA itfaiyeci PASS tehlike alarmı (düşük oksijen / hareketsizlik) */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetPASSAlarmSound();
+	static USoundWave* GetPASSAlarmSound();
 
 	/** Yüksek nabızda itfaiyeci kalp atışı sesi */
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetHeartbeatSound();
+	static USoundWave* GetHeartbeatSound();
 
 	// ----------------- ARAÇ & ALARM SESLERİ -----------------
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetAmbulanceSirenSound();
+	static USoundWave* GetAmbulanceSirenSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetStationAlarmSound();
+	static USoundWave* GetStationAlarmSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireTruckSirenSound();
+	static USoundWave* GetFireTruckSirenSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetFireTruckEngineSound();
+	static USoundWave* GetFireTruckEngineSound();
 
 	// ----------------- SİVİL & ÇEVRESEL OLAY SESLERİ -----------------
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetCivilianCoughSound();
+	static USoundWave* GetCivilianCoughSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetCivilianHelpSound();
+	static USoundWave* GetCivilianHelpSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetDoorBreachSound();
+	static USoundWave* GetDoorBreachSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetGlassBreakSound();
+	static USoundWave* GetGlassBreakSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetStructureCreakSound();
+	static USoundWave* GetStructureCreakSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetGasExplosionSound();
+	static USoundWave* GetGasExplosionSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetElectricArcSound();
+	static USoundWave* GetElectricArcSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetHerdingHornSound();
+	static USoundWave* GetHerdingHornSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetAnimalPanicSound();
+	static USoundWave* GetAnimalPanicSound();
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
-	static USoundWaveProcedural* GetPoleSlideSound();
+	static USoundWave* GetPoleSlideSound();
+
+	/** Ekipman giyme: kumaş hışırtısı, fermuar, toka */
+	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
+	static USoundWave* GetGearClothSound();
+
+	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
+	static USoundWave* GetGearZipSound();
+
+	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
+	static USoundWave* GetGearBuckleSound();
 
 private:
 	/** WAV dosyasının gerçek fmt/data chunk'larını (örnekleme hızı ve kanal sayısı dahil) okuyarak ses üretir */
-	static USoundWaveProcedural* CreateSoundFromWav(const FString& RelativeWavPath, int32 LoopCount = 1);
+	static USoundWave* CreateSoundFromWav(const FString& RelativeWavPath, int32 LoopCount = 1, EFireAudioCategory Category = EFireAudioCategory::Equipment);
+
+public:
+	// Hayvan, kedi, helikopter ve ortam sesleri
+	static USoundWave* GetAnimalCallSound(int32 SpeciesIndex);
+	static USoundWave* GetCatMeowSound();
+	static USoundWave* GetHelicopterSound();
+	static USoundWave* GetAmbienceSound(const FString& FileName);
+	static USoundAttenuation* GetSharedAttenuation(EFireAudioCategory Category);
+
+private:
+	static USoundWave* BuildWave(TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> Pcm, int32 SampleRate, int32 NumChannels, int32 Frames, int32 LoopCount, EFireAudioCategory Category);
 };

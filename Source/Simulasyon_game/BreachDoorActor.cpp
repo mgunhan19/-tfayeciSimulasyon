@@ -175,7 +175,7 @@ void ABreachDoorActor::Tick(float DeltaTime)
 
 		if (DoorHingePivot)
 		{
-			CurrentSwingYaw = FMath::FInterpTo(CurrentSwingYaw, OpenSwingYawOffset, DeltaTime, 4.8f);
+			CurrentSwingYaw = FMath::FInterpTo(CurrentSwingYaw, OpenSwingYawOffset, DeltaTime, SwingInterpSpeed);
 			DoorHingePivot->SetRelativeRotation(FRotator(0.0f, CurrentSwingYaw, 0.0f));
 		}
 		if (DoorAlertLight && DoorAlertLight->Intensity > 0.5f)
@@ -206,7 +206,7 @@ void ABreachDoorActor::Tick(float DeltaTime)
 			DoorHingePivot->SetRelativeRotation(FRotator(0.0f, Jitter, 0.0f));
 		}
 	}
-	else if (DoorHingePivot && !bIsPlayerForcing)
+	else if (DoorHingePivot)
 	{
 		DoorHingePivot->SetRelativeRotation(FRotator::ZeroRotator);
 	}
@@ -219,6 +219,24 @@ void ABreachDoorActor::Tick(float DeltaTime)
 		bIsPlayerNearby = false;
 		bIsPlayerForcing = false;
 		return;
+	}
+
+	// Ayak kapıya değdi: kapı sarsılır, son tekmede menteşesinden savrulur
+	if (KickImpactTimer > 0.0f)
+	{
+		KickImpactTimer -= DeltaTime;
+		if (KickImpactTimer <= 0.0f)
+		{
+			BreachProgressPercent = FMath::Clamp(BreachProgressPercent + 100.0f / FMath::Max(1, KicksToBreach) + 0.5f, 0.0f, 100.0f);
+			ShakeTimer = 0.35f;
+			TriggerStrainImpact(GetDoorCenterWorldLocation() - FVector(0.0f, 0.0f, 20.0f), 0.9f + BreachProgressPercent * 0.002f);
+			if (BreachProgressPercent >= 100.0f)
+			{
+				SwingInterpSpeed = 11.0f;
+				CompleteBreach(false);
+				return;
+			}
+		}
 	}
 
 	const float Dist = FVector::Dist2D(Player->GetActorLocation(), GetDoorCenterWorldLocation());
@@ -244,29 +262,9 @@ void ABreachDoorActor::Tick(float DeltaTime)
 		}
 
 		bIsPlayerForcing = true;
-		const float Rate = 100.0f / FMath::Max(1.0f, ForceOpenDurationSeconds);
-		BreachProgressPercent = FMath::Clamp(BreachProgressPercent + Rate * DeltaTime, 0.0f, 100.0f);
-
-		// Zorlarken kapı esner/titrer
-		if (DoorHingePivot)
+		if (KickImpactTimer <= 0.0f && Player->PlayDoorKick(GetDoorCenterWorldLocation()) > 0.0f)
 		{
-			const float FlexYaw = (BreachProgressPercent * 0.06f) + FMath::Sin(World->GetTimeSeconds() * 38.0f) * 1.9f;
-			DoorHingePivot->SetRelativeRotation(FRotator(0.0f, FlexYaw, 0.0f));
-		}
-
-		// Kademeli darbe / gıcırtı sesleri (%25, %55, %85)
-		StrainSoundTimer -= DeltaTime;
-		const int32 TargetStage = (BreachProgressPercent >= 80.0f) ? 3 : ((BreachProgressPercent >= 48.0f) ? 2 : 1);
-		if (TargetStage > StrainStageTriggered || StrainSoundTimer <= 0.0f)
-		{
-			StrainStageTriggered = FMath::Max(StrainStageTriggered, TargetStage);
-			StrainSoundTimer = 0.72f;
-			TriggerStrainImpact(GetDoorCenterWorldLocation(), 0.92f + TargetStage * 0.08f);
-		}
-
-		if (BreachProgressPercent >= 100.0f)
-		{
-			CompleteBreach(false);
+			KickImpactTimer = 0.50f;
 		}
 	}
 	else
@@ -291,7 +289,7 @@ void ABreachDoorActor::TryOpenOrRattle(AFirefighterCharacter* Firefighter)
 	ShakeTimer = 0.35f;
 
 	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetStructureCreakSound(),
-		GetDoorCenterWorldLocation(), 1.15f * UFireAudioHelper::GetEffectiveVolume(), 1.28f);
+		GetDoorCenterWorldLocation(), 0.7f * UFireAudioHelper::GetEffectiveVolume(), 1.28f);
 
 	if (GetWorld())
 	{
@@ -349,7 +347,7 @@ void ABreachDoorActor::MarkHeatChecked()
 void ABreachDoorActor::TriggerStrainImpact(const FVector& ImpactPos, float Pitch)
 {
 	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(),
-		ImpactPos, 0.92f * UFireAudioHelper::GetEffectiveVolume(), Pitch);
+		ImpactPos, 0.75f * UFireAudioHelper::GetEffectiveVolume(), Pitch);
 
 	if (BreachSparksNiagara)
 	{
@@ -380,7 +378,7 @@ void ABreachDoorActor::CompleteBreach(bool bByAxe)
 
 	const FVector DoorPos = GetDoorCenterWorldLocation();
 	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(),
-		DoorPos, 1.35f * UFireAudioHelper::GetEffectiveVolume(), 0.95f);
+		DoorPos, 1.0f * UFireAudioHelper::GetEffectiveVolume(), 0.85f);
 
 	if (BreachSparksNiagara)
 	{

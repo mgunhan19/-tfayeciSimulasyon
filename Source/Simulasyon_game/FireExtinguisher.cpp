@@ -51,6 +51,10 @@ AFireExtinguisher::AFireExtinguisher()
 	SprayNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("SprayNiagaraComponent"));
 	SprayNiagaraComponent->SetupAttachment(NozzlePoint);
 	SprayNiagaraComponent->bAutoActivate = false;
+	// Tüpün ezik ölçeği su zerrelerini bozmasın
+	SprayNiagaraComponent->SetUsingAbsoluteLocation(true);
+	SprayNiagaraComponent->SetUsingAbsoluteRotation(true);
+	SprayNiagaraComponent->SetUsingAbsoluteScale(true);
 
 	ImpactSplashNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("ImpactSplashNiagaraComponent"));
 	ImpactSplashNiagaraComponent->SetupAttachment(RootComponent);
@@ -71,19 +75,19 @@ void AFireExtinguisher::BeginPlay()
 	// Varsayılan Niagara sistemlerini yükle (Su, AFFF Köpük, Kuru Toz, Yüzey Sıçraması)
 	if (!FoamSprayNiagaraAsset)
 	{
-		FoamSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Foam_Spray.NS_Foam_Spray"));
+		FoamSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Su.NS_Su"));
 	}
 	if (!WaterSprayNiagaraAsset)
 	{
-		WaterSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Water_Spray.NS_Water_Spray"));
+		WaterSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Su.NS_Su"));
 	}
 	if (!DryChemSprayNiagaraAsset)
 	{
-		DryChemSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_DryChem_Spray.NS_DryChem_Spray"));
+		DryChemSprayNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Su.NS_Su"));
 	}
 	if (!ImpactSplashNiagaraAsset)
 	{
-		ImpactSplashNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Water_Splash.NS_Water_Splash"));
+		ImpactSplashNiagaraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_SuSicrama.NS_SuSicrama"));
 	}
 	if (ImpactSplashNiagaraComponent && ImpactSplashNiagaraAsset)
 	{
@@ -383,7 +387,7 @@ void AFireExtinguisher::StartSpray()
 	if (SprayAudio)
 	{
 		UFireAudioHelper::ConfigureAudioComponent(SprayAudio, EFireAudioCategory::Equipment);
-		USoundWaveProcedural* ChosenSound = nullptr;
+		USoundWave* ChosenSound = nullptr;
 		if (AgentType == EExtinguisherAgentType::Foam)
 		{
 			ChosenSound = UFireAudioHelper::GetFoamSpraySound();
@@ -444,6 +448,7 @@ void AFireExtinguisher::InitializeSprayStreamMeshes()
 			continue;
 		}
 		Seg->SetMobility(EComponentMobility::Movable);
+		Seg->bDisallowNanite = true; // Saydam malzeme Nanite ile çizilmez
 		Seg->SetStaticMesh(StreamSegmentMesh);
 		Seg->SetForwardAxis(ESplineMeshAxis::X, false);
 		Seg->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -479,20 +484,21 @@ void AFireExtinguisher::UpdateSprayStreamVisual(const TArray<FVector>& ArcPoints
 
 	UMaterialInterface* ActiveMat = WaterStreamMaterial;
 	const bool bIsFog = (SprayPattern == ENozzleSprayPattern::FogCone);
-	float BaseRadiusScale = bIsFog ? 1.15f : 0.72f;
-	float FlareMultiplier = bIsFog ? 7.8f : 2.6f;
+	// Düz tazyikte asıl görüntüyü su zerreleri verir; hüzme yalnızca ince çekirdektir
+	float BaseRadiusScale = bIsFog ? 1.15f : 0.30f;
+	float FlareMultiplier = bIsFog ? 7.8f : 1.6f;
 
 	if (AgentType == EExtinguisherAgentType::Foam)
 	{
 		ActiveMat = FoamStreamMaterial ? FoamStreamMaterial : WaterStreamMaterial;
-		BaseRadiusScale = bIsFog ? 1.35f : 1.05f;
-		FlareMultiplier = bIsFog ? 8.2f : 3.8f;
+		BaseRadiusScale = bIsFog ? 1.35f : 0.50f;
+		FlareMultiplier = bIsFog ? 8.2f : 2.2f;
 	}
 	else if (AgentType == EExtinguisherAgentType::DryChemicalPowder)
 	{
 		ActiveMat = DryChemStreamMaterial ? DryChemStreamMaterial : WaterStreamMaterial;
-		BaseRadiusScale = 1.25f;
-		FlareMultiplier = 5.2f;
+		BaseRadiusScale = 0.55f;
+		FlareMultiplier = 3.0f;
 	}
 
 	const int32 ActiveSegCount = FMath::Min(SprayStreamSegments.Num(), ArcPoints.Num() - 1);
@@ -768,6 +774,33 @@ void AFireExtinguisher::PerformSprayTrace(float DeltaTime)
 
 	// 3. 3D Parabolik Akışkan Hüzmesi, Sıçrama VFX & Yüzey Islaklık/Köpük Decali
 	UpdateSprayStreamVisual(ArcPoints, PressureFactor, DeltaTime);
+
+	// Zerreler çarpma noktasında biter; duvarın arkasına geçmez
+	if (SprayNiagaraComponent)
+	{
+		float ArcLength = 0.0f;
+		for (int32 i = 0; i + 1 < ArcPoints.Num(); ++i)
+		{
+			ArcLength += FVector::Dist(ArcPoints[i], ArcPoints[i + 1]);
+		}
+		const float FlightTime = FMath::Clamp(ArcLength / 2200.0f, 0.06f, 1.1f);
+		FLinearColor DropColor(1.15f, 1.25f, 1.35f, 0.68f);
+		if (AgentType == EExtinguisherAgentType::Foam)
+		{
+			DropColor = FLinearColor(1.5f, 1.5f, 1.45f, 0.75f);
+		}
+		else if (AgentType == EExtinguisherAgentType::DryChemicalPowder)
+		{
+			DropColor = FLinearColor(1.0f, 0.96f, 0.82f, 0.5f);
+		}
+		SprayNiagaraComponent->SetVariableLinearColor(TEXT("DumanRengi"), DropColor);
+		SprayNiagaraComponent->SetVariableFloat(TEXT("DumanOmruEnAz"), FlightTime * 0.92f);
+		SprayNiagaraComponent->SetVariableFloat(TEXT("DumanOmruEnCok"), FlightTime * 1.04f);
+		if (ImpactSplashNiagaraComponent)
+		{
+			ImpactSplashNiagaraComponent->SetVariableLinearColor(TEXT("DumanRengi"), DropColor);
+		}
+	}
 
 	if (ImpactSplashNiagaraComponent)
 	{

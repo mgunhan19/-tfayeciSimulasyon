@@ -10,6 +10,9 @@
 #include "FireTruckVehicle.h"
 #include "FireAudioHelper.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
 #include "Components/DecalComponent.h"
 #include "Engine/DecalActor.h"
@@ -18,9 +21,11 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
+#include "Components/AudioComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 #include "EngineUtils.h"
 #include "DrawDebugHelpers.h"
 
@@ -37,6 +42,13 @@ AWildfireWindController::AWildfireWindController()
 	HeliRoot->SetUsingAbsoluteLocation(true);
 	HeliRoot->SetUsingAbsoluteRotation(true);
 	HeliRoot->SetVisibility(false, true);
+
+	HeliRealMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("HeliRealMesh"));
+	HeliRealMesh->SetupAttachment(HeliRoot);
+	HeliRealMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeliRealMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f)); // Model +Y yönüne bakar
+	HeliRealMesh->SetRelativeScale3D(FVector(7.0f)); // Yaklaşık 16 m gövde
+	HeliRealMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 
 	HeliFuselage = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeliFuselage"));
 	HeliFuselage->SetupAttachment(HeliRoot);
@@ -704,6 +716,25 @@ void AWildfireWindController::BuildHelicopterVisuals()
 	UMaterialInstanceDynamic* DarkMat = MakeMat(FLinearColor(0.06f, 0.07f, 0.09f, 1.0f));
 	UMaterialInstanceDynamic* BucketMat = MakeMat(FLinearColor(0.98f, 0.55f, 0.04f, 1.0f));
 
+	// Gerçekçi helikopter bulunursa kutu gövde hiç kurulmaz
+	USkeletalMesh* RealHeli = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Fab/AgustaWestland_AW101_Animated/AW101_FBX.AW101_FBX"));
+	if (HeliRealMesh && RealHeli)
+	{
+		HeliRealMesh->SetSkeletalMeshAsset(RealHeli);
+		if (UAnimSequence* RotorAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Fab/AgustaWestland_AW101_Animated/AW101_FBX_Anim.AW101_FBX_Anim")))
+		{
+			HeliRealMesh->PlayAnimation(RotorAnim, true);
+		}
+		if (HeliBambiBucket && CylMesh)
+		{
+			HeliBambiBucket->SetStaticMesh(CylMesh);
+			HeliBambiBucket->SetRelativeLocation(FVector(0.0f, 0.0f, -800.0f)); // Kova gövdenin altında asılı
+			if (BucketMat) HeliBambiBucket->SetMaterial(0, BucketMat);
+		}
+		if (HeliRoot) HeliRoot->SetVisibility(false, true);
+		return;
+	}
+
 	if (HeliFuselage && CubeMesh) { HeliFuselage->SetStaticMesh(CubeMesh); if (RedMat) HeliFuselage->SetMaterial(0, RedMat); }
 	if (HeliTailBoom && CubeMesh) { HeliTailBoom->SetStaticMesh(CubeMesh); if (WhiteMat) HeliTailBoom->SetMaterial(0, WhiteMat); }
 	if (HeliMainRotor && CubeMesh) { HeliMainRotor->SetStaticMesh(CubeMesh); if (DarkMat) HeliMainRotor->SetMaterial(0, DarkMat); }
@@ -750,7 +781,16 @@ void AWildfireWindController::UpdateHelicopterFlight(float DeltaTime)
 {
 	if (!bHeliPassActive || !HeliRoot)
 	{
+		if (HeliAudio.IsValid())
+		{
+			HeliAudio->FadeOut(1.0f, 0.0f);
+			HeliAudio.Reset();
+		}
 		return;
+	}
+	if (!HeliAudio.IsValid())
+	{
+		HeliAudio = UGameplayStatics::SpawnSoundAttached(UFireAudioHelper::GetHelicopterSound(), HeliRoot, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true, 0.9f * UFireAudioHelper::GetEffectiveVolume());
 	}
 
 	// 6.5 saniyelik alçak irtifa su döküm geçişi
@@ -790,18 +830,38 @@ void AWildfireWindController::ExecuteHelicopterWaterRelease()
 	UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetFireWhooshSound(), HeliDropTarget + FVector(0, 0, 300.0f), 1.1f * UFireAudioHelper::GetEffectiveVolume(), 0.72f);
 
 	// Gerçek Niagara Su Perdesi + Buhar + Islak Zemin Decali (DrawDebugSphere tamamen kaldırıldı!)
-	if (UNiagaraSystem* SplashSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Water_Splash.NS_Water_Splash")))
+	// Su kütlesi ve ardından yükselen buhar; ikisi de kısa süre sonra kendiliğinden biter
+	TArray<TWeakObjectPtr<UNiagaraComponent>> DropEffects;
+	if (UNiagaraSystem* SplashSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_SuSicrama.NS_SuSicrama")))
 	{
 		for (int32 i = 0; i < 6; ++i)
 		{
 			const FVector P = HeliDropTarget + FVector(FMath::FRandRange(-260.0f, 260.0f), FMath::FRandRange(-260.0f, 260.0f), FMath::FRandRange(60.0f, 420.0f));
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), SplashSys, P, FRotator(180.0f, 0.0f, 0.0f), FVector(3.2f), true, true);
+			DropEffects.Add(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), SplashSys, P, FRotator(180.0f, 0.0f, 0.0f), FVector(3.0f), true, true));
 		}
 	}
-	if (UNiagaraSystem* SteamSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/NS_Steam_Burst.NS_Steam_Burst")))
+	if (UNiagaraSystem* SteamSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FireSimulation/VFX/DumanYanik/NS_Duman.NS_Duman")))
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), SteamSys, HeliDropTarget + FVector(0, 0, 50.0f), FRotator::ZeroRotator, FVector(3.0f), true, true);
+		if (UNiagaraComponent* Steam = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), SteamSys, HeliDropTarget + FVector(0, 0, 50.0f), FRotator::ZeroRotator, FVector(4.0f), true, true))
+		{
+			Steam->SetVariableLinearColor(TEXT("DumanRengi"), FLinearColor(0.8f, 0.82f, 0.85f, 0.5f));
+			Steam->SetVariableFloat(TEXT("DumanHizi"), 14.0f);
+			Steam->SetVariableFloat(TEXT("DumanOmruEnAz"), 2.0f);
+			Steam->SetVariableFloat(TEXT("DumanOmruEnCok"), 3.5f);
+			DropEffects.Add(Steam);
+		}
 	}
+	FTimerHandle DropEffectTimer;
+	GetWorld()->GetTimerManager().SetTimer(DropEffectTimer, [DropEffects]()
+	{
+		for (const TWeakObjectPtr<UNiagaraComponent>& Effect : DropEffects)
+		{
+			if (Effect.IsValid())
+			{
+				Effect->Deactivate();
+			}
+		}
+	}, 1.8f, false);
 	if (UMaterialInterface* WetMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FireSimulation/Materials/M_Decal_WetPuddle.M_Decal_WetPuddle")))
 	{
 		FActorSpawnParameters DParams;

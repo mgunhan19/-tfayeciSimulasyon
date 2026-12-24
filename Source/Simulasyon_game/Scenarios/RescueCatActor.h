@@ -7,6 +7,8 @@
 #include "RescueCatActor.generated.h"
 
 class UStaticMeshComponent;
+class USkeletalMeshComponent;
+class UAnimSequence;
 class AFirefighterCharacter;
 class USoundWave;
 
@@ -31,6 +33,10 @@ class SIMULASYON_GAME_API ARescueCatActor : public AActor
 
 public:
 	ARescueCatActor();
+
+	/** Gerçekçi, yürüme/koşma animasyonlu kedi (Fab: Cat long haired) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cat|Components")
+	TObjectPtr<USkeletalMeshComponent> RealCatMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cat|Components")
 	TObjectPtr<UStaticMeshComponent> CatModelMesh;
@@ -83,6 +89,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Cat|State")
 	ECatRescueState CatState = ECatRescueState::ScaredOnBranch;
 
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
@@ -100,6 +107,14 @@ private:
 	FVector BranchBaseLoc = FVector::ZeroVector;
 	bool bBaseSaved = false;
 	bool bUsingStatueMesh = false;
+
+	/** Gerçekçi kedi modeli yüklendi mi? */
+	bool bUsingRealCat = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> CatWalkAnim = nullptr;
+
+	bool ApplyRealCat();
 
 	void UpdateCatAnimation(float DeltaTime, float MoveSpeed);
 };

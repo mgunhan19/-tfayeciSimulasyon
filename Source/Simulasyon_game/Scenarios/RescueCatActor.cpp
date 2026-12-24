@@ -6,6 +6,9 @@
 #include "FireAudioHelper.h"
 #include "FireHintSubsystem.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
@@ -27,6 +30,14 @@ ARescueCatActor::ARescueCatActor()
 	// 1. Öncelik: İndirilen CC0 3D Kedi Modeli (BeginPlay'de yüklenir; bulunursa yedeği gizler)
 	BodyPivot = CreateDefaultSubobject<USceneComponent>(TEXT("BodyPivot"));
 	BodyPivot->SetupAttachment(RootComponent);
+
+	RealCatMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("RealCatMesh"));
+	RealCatMesh->SetupAttachment(BodyPivot);
+	RealCatMesh->SetCollisionProfileName(TEXT("NoCollision"));
+	RealCatMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f)); // Model +Y yönüne bakar
+	RealCatMesh->SetRelativeScale3D(FVector(0.085f)); // Model 8 m olarak gelmiş: gerçek kedi boyu ~70 cm
+	RealCatMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	RealCatMesh->SetBoundsScale(3.0f);
 
 	CatModelMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CatModelMesh"));
 	CatModelMesh->SetupAttachment(BodyPivot);
@@ -96,9 +107,46 @@ ARescueCatActor::ARescueCatActor()
 	MakeCatLeg(TEXT("LegPivotBR"), TEXT("LegMeshBR"), FVector(-16.0f,  9.0f, 14.0f), LegPivotBR, LegMeshBR);
 }
 
+void ARescueCatActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	ApplyRealCat();
+}
+
+bool ARescueCatActor::ApplyRealCat()
+{
+	USkeletalMesh* RealCat = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Fab/Cat_long_haired/LH_Cat_animated1.LH_Cat_animated1"));
+	if (!RealCat || !RealCatMesh) return false;
+
+	RealCatMesh->SetSkeletalMeshAsset(RealCat);
+	CatWalkAnim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Fab/Cat_long_haired/LH_Cat_animatedWalk.LH_Cat_animatedWalk"));
+	if (CatWalkAnim)
+	{
+		RealCatMesh->PlayAnimation(CatWalkAnim, true);
+		RealCatMesh->SetPlayRate(0.0f); // Dalda dururken yürümez
+	}
+
+	// Eski parçaların hepsi gizlenir (HeadMesh kulakları da kapsar)
+	for (USceneComponent* Part : { static_cast<USceneComponent*>(BodyMesh.Get()), static_cast<USceneComponent*>(HeadMesh.Get()),
+		static_cast<USceneComponent*>(TailMesh.Get()), static_cast<USceneComponent*>(CatModelMesh.Get()),
+		LegPivotFL.Get(), LegPivotFR.Get(), LegPivotBL.Get(), LegPivotBR.Get() })
+	{
+		if (Part) Part->SetVisibility(false, true);
+	}
+	bUsingRealCat = true;
+	bUsingStatueMesh = true; // Yordamsal bacak/kuyruk salınımını kapatır
+	return true;
+}
+
 void ARescueCatActor::BeginPlay()
 {
 	Super::BeginPlay();
+
+	CatMeowSound = LoadObject<USoundWave>(nullptr, TEXT("/Game/FireSimulation/Audio/Cat_Meow.Cat_Meow"));
+	if (ApplyRealCat())
+	{
+		return;
+	}
 
 	// İndirilmiş gerçek 3D CC0 kedi modelini yüklemeyi dene (Poly Haven Interchange yolu)
 	UStaticMesh* ImportedCat = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FireSimulation/ImportedAssets/concrete_cat_statue/concrete_cat_statue_1k/StaticMeshes/concrete_cat_statue_1k.concrete_cat_statue_1k"));
@@ -169,8 +217,8 @@ void ARescueCatActor::Tick(float DeltaTime)
 			if (MeowTimer <= 0.0f)
 			{
 				MeowTimer = FMath::FRandRange(3.2f, 5.5f);
-				USoundWave* Snd = CatMeowSound ? CatMeowSound.Get() : UFireAudioHelper::GetCivilianHelpSound();
-				const float Pitch = CatMeowSound ? FMath::FRandRange(0.95f, 1.12f) : 1.95f;
+				USoundWave* Snd = CatMeowSound ? CatMeowSound.Get() : UFireAudioHelper::GetCatMeowSound();
+				const float Pitch = FMath::FRandRange(0.95f, 1.12f);
 				UGameplayStatics::PlaySoundAtLocation(this, Snd, GetActorLocation(), 0.75f * UFireAudioHelper::GetEffectiveVolume(), Pitch);
 			}
 		}
@@ -214,6 +262,12 @@ void ARescueCatActor::UpdateCatAnimation(float DeltaTime, float MoveSpeed)
 {
 	const bool bWalking = (MoveSpeed > 10.0f);
 	WalkAnimPhase += DeltaTime * (bWalking ? 11.0f : 3.0f);
+
+	if (bUsingRealCat && RealCatMesh)
+	{
+		RealCatMesh->SetPlayRate(bWalking ? 1.0f : 0.0f);
+		return;
+	}
 
 	if (BodyPivot)
 	{

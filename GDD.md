@@ -25,19 +25,51 @@ Senaryo, tuş ve sınıf bilgileri `SCENARIOS_GUIDE.md` dosyasından ve `Source`
 - Yangın, itfaiye aracından çekilen hortumla söndürülür. Yangın tüpü yoktur.
 - İlk yardım çantası hiçbir senaryoda bulunmaz.
 - Yangın türü ihbara göre değişir. Bazı türlerde köpük kullanılır.
-- `E` tuşu yakındaki en önemli işi yapar. Sıra: dolap, kapı, kaza aracı, kedi, şalter, vana, kazazede, araca binme.
+- `E` tuşu yakındaki en önemli işi yapar. Sıra: dolap, kapı, kaza aracı, kedi, şalter, vana, kazazede. İtfaiye aracına yalnızca `V` ile binilir ve inilir.
+- Yön okları yalnızca istasyonda görünür. Oyuncu araçla yola çıkınca kapanır.
+- İstasyon olay yerinden uzaktadır, arada virajlı yol vardır. Görev süresi yolda da işler.
+- Hortum ve taşınan kazazede duvardan geçmez, kapıdan dolanır.
 - Ekrana geri bildirim yazısı konmaz (örneğin "yangın sıçradı" veya "kazazede taşındı"). Yalnızca basılacak tuş, işin neden yapılamadığı ve tehlike yazılır.
 - Her ipucu ekranda görünür. Yeni ipucu `UFireHintSubsystem::Show` ile yazılır, `AddOnScreenDebugMessage` kullanılmaz.
 - Yangın her zaman hortumun yetişebileceği yükseklikte çıkar. Ormanda ağaç tepesinde ve 3,5 metreden yüksek arazide yangın başlamaz.
+- Oyuncu olay yerine varana kadar kazazedenin sağlığı, bina sağlamlığı ve varil basıncı değişmez, yangın yeni eşyalara sıçramaz.
 - Orman yangını oyuncu varana kadar en fazla 4 yeni noktaya yayılır. Asıl yayılma oyuncu 30 metreye yaklaşınca başlar.
 - İki yeni orman yangını arasında en az 6 saniye geçer.
 - Hortum menzili pompa basıncına bağlıdır: 8 bar 14 m, 12 bar 18 m, 16 bar 23 m.
+- Duman yangının büyüklüğüne ve yanan maddeye göre değişir, ormanda rüzgârla eğilir. Odada görüşü tamamen kapatmaz. Termal kamera dumanın arkasını gösterir.
+- Yanık izi yangınla büyür ve yangın sönünce kalır.
 - Öncelik sırası vardır: önce doğalgaz ve elektrik kapatılır.
 - Oyuncu ne yapacağını bilmiyorsa ipucu ve yönlendirme sistemi yardım eder (örneğin elektriğin nereden kapatılacağı).
 - Merdiven araç üzerinde durur. Oyuncu merdiveni kendisi yerleştirir ve ona tırmanabilir.
 - İtfaiyeci istasyondaki direkten yavaşça aşağı kayar.
 - Zorluk seçimi yoktur. Bütün görevler Normal zorlukta açılır.
 - Puanlar, süreler ve ayarlar oyun kapanınca silinmez.
+
+### Ses kuralı
+
+- Siren ihbar gelince veya araca binince çalmaz. Araç yola çıkınca açılır, olay yerine yaklaşınca susar. Oyuncu `H` ile değiştirir.
+- Park halindeki ambulans siren çalmaz.
+- Hiçbir ses diğerlerini bastırmaz.
+- Yangın sesi yalnızca olay yerinde, ateşe 20 metreden yakınken duyulur.
+- Her senaryonun kısık bir ortam sesi vardır: ormanda kuş ve rüzgâr, kedi ve apartmanda gece, kazada otoyol, fabrikada makine uğultusu.
+- Her hayvan kendi sesini çıkarır. Sesler gerçek kayıttır.
+
+### Hareket kuralı
+
+- Her önemli iş görünen bir hareketle yapılır: giyinme, kapı kırma, balta, kaldırma, yere bırakma, hidrolik kesici.
+- Hareket bitene kadar oyuncu yürüyemez.
+- Yaralı kazazede sendeleyerek yürür. Bırakılınca önce diz çöker, sonra yere uzanır.
+- Oyuncu göreve yatakta uyuyarak başlar. `T` ile doğrulur, yatağın kenarına oturur ve ayağa kalkar.
+- Olay yerinde 112 ambulansı ve tekerlekli sedye bekler. Kazazede sedyeye uzanınca kurtarılmış sayılır. Boş sedye yoksa yere yatar.
+- Kaza senaryosunda kazazede kapı kesilene kadar aracın içindedir.
+
+### Model kuralı
+
+- Görünen nesneler gerçekçi modellerden yapılır. Küp, koni ve küre yalnızca görünmez çarpışma veya yedek olarak kalır.
+- Yeni modelin lisansı `ASSET_CREDITS.md` dosyasına yazılır, Fab paketi `.gitignore` dosyasına eklenir.
+- Orman hayvanları: geyik, yavru geyik, tilki, karga.
+- Oyuncu gerçek bir insandır. İstasyonda lacivert kıyafetle uyanır. Dolaptan reflektörlü müdahale kıyafetini, solunum tüpünü, maskeyi ve kaskı sırayla giyer.
+- Hortum en çok 80 metre uzar. Sınırda oyuncu yalnızca daha uzağa gidemez; dönebilir ve su sıkabilir.
 
 ## 4. Senaryolar
 
@@ -77,14 +109,21 @@ Ana menüyle aynı renkler kullanılır. Kutular üst üste binmez.
 | Sol alt | Sağlık, oksijen, enerji, ısı, hortumdaki madde |
 | Alt orta | Yakındaki işin tuşu, araçta sürüş göstergesi |
 
+### Görev sonu ekranı
+
+Başarı ve başarısızlık aynı düzeni kullanır. Solda sonuçlar, sağda puan, derece, en iyi puan ve hatalar bulunur. Yalnızca o görevde anlamı olan satırlar görünür.
+
 ## 6. Kontroller
 
 | Tuş | İşlev |
 |---|---|
 | W A S D | Hareket, araç sürüşü, merdivende tırmanma |
-| E | Araca bin/in, şalter, vana, kazazede, kedi, hidrolik kesici |
+| V | İtfaiye aracına bin / in |
+| E | Şalter, vana, kazazede, kedi, hidrolik kesici |
 | R | Araç yanında hortum çek, araçtan uzakta su vanasını aç/kapa |
-| Sol fare | Su püskürt |
+| Sol fare | Su püskürt, balta seçiliyse savur |
+| E (kapıda basılı) | Kapıyı tekmele |
+| 1 / 2 | Hortum / balta |
 | Q veya B | Su, köpük, kuru toz değiştir |
 | K | Merdiveni araçtan indir, sabitle |
 | F | Merdivene tırman/in, fener, direkten kayma |
@@ -95,7 +134,9 @@ Ana menüyle aynı renkler kullanılır. Kutular üst üste binmez.
 | TAB | Görev paneli |
 | - / + veya PageDown / PageUp | Ses kıs / aç |
 | M | Sesi kapat |
-| Enter / ESC (görev sonu) | Ana menüye dön |
+| R (görev sonu) | Görevi tekrar oyna |
+| ESC (görev sonu) | Ana menüye dön |
+| Enter (görev sonu) | Başarıda ana menü, başarısızlıkta tekrar |
 
 ## 7. Ana sınıflar
 
@@ -107,7 +148,7 @@ Ana menüyle aynı renkler kullanılır. Kutular üst üste binmez.
 | Görev ve öncelik | `FireMissionManager`, `MissionPriorityDataAsset`, `PriorityGuidanceBeacon` |
 | Kayıt | `FireSimGameInstance`, `FireSimSaveGame` |
 | Senaryo | `FireScenarioManager`, `ScenarioDataAsset`, `ScenarioIntroDirector` |
-| Kurtarma | `CivilianVictim`, `RescueCatActor`, `TelescopicLadderActor`, `TrappedVehicleActor` |
+| Kurtarma | `CivilianVictim`, `VictimAnimInstance`, `RescueCatActor`, `TelescopicLadderActor`, `TrappedVehicleActor`, `AmbulanceActor` |
 | Hayvanlar | `ForestAnimalActor` |
 | Tesisat | `ElectricPanelActor`, `GasValveActor` |
 | Arayüz | `FireSimulationHUD`, ana menüde `WBP_AnaMenu` ve `BP_MenuYonetmen` |
@@ -125,5 +166,12 @@ Ana menüyle aynı renkler kullanılır. Kutular üst üste binmez.
 - [ ] Orman yangınının yere inmesi ve yeni su menzili ve varış öncesi yayılma sınırı yazıldı. Derleme ve oyun içi test bekliyor.
 - [x] Termal kamera (`3` veya `N`) düzeltildi. Editörde çalıştı.
 - [ ] Hayvanlar yerde kalıyor ve hayvan görevi doğru sayılıyor mu? Derlendi, oyun içi test bekliyor.
-- [ ] Yeni oyun içi ekran ve kaldırılan yazılar. Derlendi, oyun içi test bekliyor.
-- [ ] Görev sonu ekranları (zafer ve başarısızlık) yeni görünüme geçecek.
+- [x] Yeni oyun içi ekran: orman görevinde editörde çalıştı, kullanıcı sorun bildirmedi.
+- [ ] Görev sonu ekranları yeni görünümde yazıldı. Derleme ve oyun içi test bekliyor.
+- [ ] Duman ve yanık izi koda bağlandı. Derleme, oyun içi test ve hız kontrolü bekliyor.
+- [ ] Gerçekçi modeller (hayvan, kedi, sivil, otomobil, helikopter, kask) koda bağlandı. Derleme ve oyun içi test bekliyor.
+- [ ] Beş haritanın yeni çevresi yerleştirildi. Oyun içi hız ve çarpışma kontrolü bekliyor.
+- [x] İtfaiye merkezi beş haritada aynı gerçekçi binadır. Modeller `Tools/istasyon/istasyon_modelleri.py` ile üretilir, haritadaki parçaların adı `Station_` ile başlar.
+- [x] İtfaiyecinin gövdesi gerçek insan modeli, kıyafeti ve solunum cihazı gerçekçi. Beş senaryoda denendi.
+- [ ] Yeni sesler ve siren zamanı yazıldı. Derleme ve oyun içi test bekliyor.
+- [ ] Araç içindeki kazazede ve yeni hareketler yazıldı. Derleme ve oyun içi test bekliyor.
