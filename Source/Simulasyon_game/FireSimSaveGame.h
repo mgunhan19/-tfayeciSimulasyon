@@ -21,6 +21,14 @@ public:
 	UPROPERTY()
 	TMap<FName, float> BestTimeByScenario;
 
+	/** Senaryo başına kazanılan en çok yıldız (0-3) */
+	UPROPERTY()
+	TMap<FName, int32> StarsByScenario;
+
+	/** Bütün görevlerden biriken hizmet puanı; rütbeyi belirler */
+	UPROPERTY()
+	int32 ServicePoints = 0;
+
 	UPROPERTY()
 	float MasterVolume = 1.0f;
 

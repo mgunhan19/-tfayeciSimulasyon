@@ -142,18 +142,18 @@ public:
 	float UpwindSpreadMultiplier = 0.25f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "4.0", ClampMax = "60.0"))
-	float WindSpreadInterval = 9.0f;
+	float WindSpreadInterval = 16.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "1", ClampMax = "40"))
-	int32 MaxExtraWildfires = 24;
+	int32 MaxExtraWildfires = 12;
 
 	/** Oyuncu olay yerine varmadan önce çıkabilecek en fazla ek yangın sayısı */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "0", ClampMax = "40"))
-	int32 MaxWildfiresBeforeArrival = 4;
+	int32 MaxWildfiresBeforeArrival = 2;
 
 	/** İki yeni yangın arasında geçmesi gereken en kısa süre (sn) — yangınlar bir anda çoğalmasın */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "0.0", ClampMax = "60.0"))
-	float MinSecondsBetweenNewFires = 6.0f;
+	float MinSecondsBetweenNewFires = 15.0f;
 
 	/** Oyuncu olay yerine bu kadar yaklaşınca (m) asıl yayılma başlar */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "5.0", ClampMax = "100.0"))
@@ -170,7 +170,7 @@ public:
 
 	/** Korun yere indiğinde kuru alanda yeni yangın başlatma olasılığı (0-1) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Embers", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float EmberIgnitionChance = 0.55f;
+	float EmberIgnitionChance = 0.30f;
 
 	// ----------------- DUMAN & GÖRÜŞ ETKİSİ -----------------
 	/** Oyuncu rüzgâr altı yoğun duman içindeyken hesaplanan görüş düşüşü (0-1) */

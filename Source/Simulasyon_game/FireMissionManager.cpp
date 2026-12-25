@@ -2,6 +2,8 @@
 
 #include "FireMissionManager.h"
 #include "TrainingDirector.h"
+#include "AmbulanceActor.h"
+#include "LoadingScreenSubsystem.h"
 #include "SceneNames.h"
 #include "FireHintSubsystem.h"
 #include "Engine/Engine.h"
@@ -734,6 +736,85 @@ FString AFireMissionManager::GetDifficultyDisplayName() const
 	}
 }
 
+bool AFireMissionManager::ReserveFurnitureFire(const UWorld* World)
+{
+	for (TActorIterator<AFireMissionManager> It(World); It; ++It)
+	{
+		const float Now = World->GetTimeSeconds();
+		if (It->NextFurnitureFireTime < 0.0f)
+		{
+			It->NextFurnitureFireTime = Now + It->SecondsBetweenFurnitureFires;
+		}
+		if (Now < It->NextFurnitureFireTime || It->FurnitureFireCount >= It->MaxFurnitureFires)
+		{
+			return false;
+		}
+		It->NextFurnitureFireTime = Now + It->SecondsBetweenFurnitureFires;
+		It->FurnitureFireCount++;
+		return true;
+	}
+	return true;
+}
+
+bool AFireMissionManager::ReserveAnimalFire(const UWorld* World)
+{
+	for (TActorIterator<AFireMissionManager> It(World); It; ++It)
+	{
+		const float Now = World->GetTimeSeconds();
+		if (It->NextAnimalFireTime < 0.0f)
+		{
+			It->NextAnimalFireTime = Now + SecondsBetweenAnimalFires;
+		}
+		if (Now < It->NextAnimalFireTime)
+		{
+			return false;
+		}
+		It->NextAnimalFireTime = Now + SecondsBetweenAnimalFires;
+		return true;
+	}
+	return true;
+}
+
+int32 AFireMissionManager::GetMistakeCount() const
+{
+	return WrongAgentMistakeCount + SequenceViolationCount + ReignitionEventsCount + BLEVEExplosionsCount;
+}
+
+bool AFireMissionManager::IsStarEarned(int32 Index) const
+{
+	if (MissionStatus != EMissionStatus::Victory)
+	{
+		return false;
+	}
+	switch (Index)
+	{
+	case 0:  return true;
+	case 1:  return GetMistakeCount() == 0;
+	case 2:  return MaxMissionTime - ElapsedTime >= StarSecondsLeft;
+	default: return false;
+	}
+}
+
+int32 AFireMissionManager::GetEarnedStars() const
+{
+	int32 Stars = 0;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Stars += IsStarEarned(i) ? 1 : 0;
+	}
+	return Stars;
+}
+
+FString AFireMissionManager::GetStarGoal(int32 Index)
+{
+	switch (Index)
+	{
+	case 0:  return TEXT("Görevi tamamla");
+	case 1:  return TEXT("Hata yapma");
+	default: return FString::Printf(TEXT("En az %d saniye kala bitir"), StarSecondsLeft);
+	}
+}
+
 FString AFireMissionManager::GetScoreGrade() const
 {
 	if (TotalScore >= 2200) return TEXT("S (Üstün Başarı)");
@@ -826,6 +907,12 @@ void AFireMissionManager::Tick(float DeltaTime)
 
 	UpdateAmbience(DeltaTime);
 
+	// Yükleme ekranı oyunu örterken süre, ihbar ve bildirimler işlemez
+	if (ULoadingScreenSubsystem::IsCovering(this))
+	{
+		return;
+	}
+
 	if (MissionStatus == EMissionStatus::SelectingScenario || MissionStatus == EMissionStatus::IntroCinematic)
 	{
 		return;
@@ -849,8 +936,18 @@ void AFireMissionManager::Tick(float DeltaTime)
 
 	if (!bArrivedAtScene && MissionStatus == EMissionStatus::InProgress)
 	{
-		const float DistCm = GetDistanceToIncidentMeters() * 100.0f;
-		if (DistCm <= ArrivalRadiusCm)
+		bool bAtScene = GetDistanceToIncidentMeters() * 100.0f <= ArrivalRadiusCm;
+
+		// Büyük binalarda yangının ortası içeride kalır; olay yerinde bekleyen ambulansa yaklaşmak da varış sayılır
+		const APawn* ArrivingPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+		if (!bAtScene && ArrivingPawn && !TrainingDirector)
+		{
+			for (TActorIterator<AAmbulanceActor> It(GetWorld()); It && !bAtScene; ++It)
+			{
+				bAtScene = FVector::DistSquared2D(It->GetActorLocation(), ArrivingPawn->GetActorLocation()) <= FMath::Square(900.0f);
+			}
+		}
+		if (bAtScene)
 		{
 			bArrivedAtScene = true;
 			ArrivalTimeSeconds = ElapsedTime;
@@ -1159,6 +1256,9 @@ void AFireMissionManager::CheckMissionSuccess()
 		if (UFireSimGameInstance* GI = Cast<UFireSimGameInstance>(GetGameInstance()))
 		{
 			const FName ScId = ActiveScenarioData ? ActiveScenarioData->ScenarioId : FName(*GetScenarioDisplayName());
+			// Yıldızlar yalnızca kazanılmış görevde sayılır
+			MissionStatus = EMissionStatus::Victory;
+			GI->AddServiceResult(ScId, GetEarnedStars(), TotalScore);
 			GI->RecordMissionResult(ScId, TotalScore, ElapsedTime);
 		}
 

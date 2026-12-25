@@ -2,17 +2,55 @@
 
 #include "FireSimGameInstance.h"
 #include "FireSimSaveGame.h"
+#include "LoadingScreenSubsystem.h"
 #include "Scenarios/ScenarioDataAsset.h"
 #include "FireAudioHelper.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
+#include "TimerManager.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
+#include "Components/TextBlock.h"
 
 namespace
 {
 	const FString FireSimSaveSlot(TEXT("ItfaiyeKayit"));
 	constexpr int32 FireSimSaveUserIndex = 0;
+
+	/** Türkçe büyük harf: i ve ı doğru çevrilir */
+	FString TurkishUpper(const FString& Text)
+	{
+		const FString From(TEXT("iıçğöşü"));
+		const FString To(TEXT("İIÇĞÖŞÜ"));
+		FString Out = Text;
+		for (TCHAR& C : Out)
+		{
+			int32 Index = INDEX_NONE;
+			C = From.FindChar(C, Index) ? To[Index] : FChar::ToUpper(C);
+		}
+		return Out;
+	}
+
+	FString LoadingImageFor(EMissionScenario Type)
+	{
+		switch (Type)
+		{
+		case EMissionScenario::ForestWildfire:  return TEXT("T_Yukleme_Orman");
+		case EMissionScenario::CatRescue:       return TEXT("T_Yukleme_Kedi");
+		case EMissionScenario::ApartmentFire:   return TEXT("T_Yukleme_Apartman");
+		case EMissionScenario::TrafficAccident: return TEXT("T_Yukleme_Kaza");
+		case EMissionScenario::ChemicalFactory: return TEXT("T_Yukleme_Fabrika");
+		case EMissionScenario::Training:        return TEXT("T_Yukleme_Egitim");
+		default:                                return TEXT("T_Yukleme_Menu");
+		}
+	}
 }
 
 void UFireSimGameInstance::Init()
@@ -32,6 +70,12 @@ void UFireSimGameInstance::Shutdown()
 void UFireSimGameInstance::RefreshScenarioCatalog()
 {
 	RegisteredScenarios.Empty();
+
+	// Ana menü açılırken bu işlevi çağırır; arayüz bir sonraki karede hazırdır
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimerForNextTick(this, &UFireSimGameInstance::DecorateMainMenu);
+	}
 
 	// 1. Önce diskte oluşturulmuş DataAsset'leri (/Game/FireSimulation/Data/DA_Scenario_*) yüklemeyi dene
 	const TArray<FString> AssetPaths = {
@@ -292,15 +336,39 @@ void UFireSimGameInstance::LaunchScenario(UScenarioDataAsset* ScenarioAsset, EMi
 
 	if (!TargetMap.IsEmpty() && FPackageName::DoesPackageExist(TargetMap))
 	{
-		UGameplayStatics::SetGamePaused(GetWorld(), false);
-		UGameplayStatics::OpenLevel(GetWorld(), FName(*TargetMap));
+		TravelWithLoadingScreen(TargetMap, ScenarioAsset);
 	}
 	else
 	{
 		// Güvenli yedek: harita bulunamazsa mevcut haritaya dön
-		UGameplayStatics::SetGamePaused(GetWorld(), false);
-		UGameplayStatics::OpenLevel(GetWorld(), FName(TEXT("/Game/ThirdPerson/Lvl_ThirdPerson")));
+		TravelWithLoadingScreen(TEXT("/Game/ThirdPerson/Lvl_ThirdPerson"), ScenarioAsset);
 	}
+}
+
+void UFireSimGameInstance::TravelWithLoadingScreen(const FString& MapPath, const UScenarioDataAsset* ScenarioAsset, const FString& Options)
+{
+	FLoadingScreenContent Content;
+	if (ScenarioAsset)
+	{
+		Content.Title = TurkishUpper(ScenarioAsset->ScenarioName.ToString());
+		Content.Subtitle = ScenarioAsset->LocationSubtitle.ToString();
+		Content.ImageName = LoadingImageFor(ScenarioAsset->ScenarioType);
+		Content.Tip = ScenarioAsset->ScenarioType == EMissionScenario::Training
+			? FString(TEXT("İpucu: Yerdeki oklar ve ışık sütunu seni sıradaki işe götürür."))
+			: ScenarioAsset->TacticalHint.ToString();
+		if (Content.Tip.StartsWith(TEXT("KİLİTLİ")))
+		{
+			Content.Tip.Reset();
+		}
+	}
+	else
+	{
+		Content.Title = TEXT("ANA MENÜ");
+		Content.Subtitle = TEXT("İstasyona dönülüyor");
+		Content.ImageName = TEXT("T_Yukleme_Menu");
+	}
+	UGameplayStatics::SetGamePaused(GetWorld(), false);
+	ULoadingScreenSubsystem::Travel(this, MapPath, Content, Options);
 }
 
 void UFireSimGameInstance::ReturnToMainMenu()
@@ -310,14 +378,13 @@ void UFireSimGameInstance::ReturnToMainMenu()
 		return;
 	}
 
-	UGameplayStatics::SetGamePaused(GetWorld(), false);
 	if (!MainMenuLevelPath.IsEmpty() && FPackageName::DoesPackageExist(MainMenuLevelPath))
 	{
-		UGameplayStatics::OpenLevel(GetWorld(), FName(*MainMenuLevelPath));
+		TravelWithLoadingScreen(MainMenuLevelPath, nullptr);
 	}
 	else
 	{
-		UGameplayStatics::OpenLevel(GetWorld(), FName(TEXT("/Game/ThirdPerson/Lvl_ThirdPerson")));
+		TravelWithLoadingScreen(TEXT("/Game/ThirdPerson/Lvl_ThirdPerson"), nullptr);
 	}
 }
 
@@ -351,6 +418,143 @@ void UFireSimGameInstance::RecordMissionResult(FName ScenarioId, int32 FinalScor
 
 	MasterVolume = UFireAudioHelper::GetMasterVolume();
 	SaveProgress();
+}
+
+void UFireSimGameInstance::AddServiceResult(FName ScenarioId, int32 Stars, int32 Score)
+{
+	int32& Best = StarsByScenario.FindOrAdd(ScenarioId);
+	Best = FMath::Max(Best, FMath::Clamp(Stars, 0, 3));
+	ServicePointsBeforeMission = ServicePoints;
+	ServicePoints += FMath::Max(0, Score);
+}
+
+int32 UFireSimGameInstance::GetStars(FName ScenarioId) const
+{
+	const int32* Stars = StarsByScenario.Find(ScenarioId);
+	return Stars ? *Stars : 0;
+}
+
+namespace FireRanks
+{
+	struct FRank { const TCHAR* Name; int32 Start; };
+	static const FRank All[] = {
+		{ TEXT("İtfaiye Eri"), 0 },
+		{ TEXT("İtfaiye Onbaşısı"), 2500 },
+		{ TEXT("İtfaiye Çavuşu"), 7000 },
+		{ TEXT("İtfaiye Amiri"), 15000 },
+		{ TEXT("Grup Amiri"), 30000 },
+		{ TEXT("İtfaiye Müdürü"), 60000 }
+	};
+}
+
+int32 UFireSimGameInstance::GetRankIndex(int32 Points)
+{
+	int32 Index = 0;
+	for (int32 i = 0; i < UE_ARRAY_COUNT(FireRanks::All); ++i)
+	{
+		if (Points >= FireRanks::All[i].Start) Index = i;
+	}
+	return Index;
+}
+
+FString UFireSimGameInstance::GetRankName(int32 RankIndex)
+{
+	return FireRanks::All[FMath::Clamp(RankIndex, 0, static_cast<int32>(UE_ARRAY_COUNT(FireRanks::All)) - 1)].Name;
+}
+
+int32 UFireSimGameInstance::GetRankStart(int32 RankIndex)
+{
+	return RankIndex >= 0 && RankIndex < UE_ARRAY_COUNT(FireRanks::All) ? FireRanks::All[RankIndex].Start : -1;
+}
+
+float UFireSimGameInstance::GetRankProgress(int32 Points)
+{
+	const int32 Rank = GetRankIndex(Points);
+	const int32 Start = GetRankStart(Rank);
+	const int32 Next = GetRankStart(Rank + 1);
+	return Next < 0 ? 1.0f : FMath::Clamp(static_cast<float>(Points - Start) / static_cast<float>(Next - Start), 0.0f, 1.0f);
+}
+
+void UFireSimGameInstance::DecorateMainMenu()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	TArray<UUserWidget*> Menus;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Menus, UUserWidget::StaticClass(), false);
+	UTexture2D* StarImage = LoadObject<UTexture2D>(nullptr, TEXT("/Game/FireSimulation/UI/T_Yildiz.T_Yildiz"));
+	const FLinearColor Gold(1.0f, 0.60f, 0.06f);
+	const FLinearColor Empty(1.0f, 1.0f, 1.0f, 0.16f);
+
+	for (UUserWidget* Menu : Menus)
+	{
+		UWidgetTree* Tree = Menu && Menu->GetClass()->GetName().StartsWith(TEXT("WBP_AnaMenu")) ? Menu->WidgetTree : nullptr;
+		if (!Tree || Tree->FindWidget(TEXT("Rutbe_Ad")))
+		{
+			continue;
+		}
+
+		auto Place = [](UCanvasPanel* Panel, UWidget* Widget, float X, float Y, float W, float H)
+		{
+			if (UCanvasPanelSlot* Slot = Panel->AddChildToCanvas(Widget))
+			{
+				Slot->SetPosition(FVector2D(X, Y));
+				Slot->SetSize(FVector2D(W, H));
+				Slot->SetZOrder(5);
+			}
+			Widget->SetVisibility(ESlateVisibility::HitTestInvisible);
+		};
+
+		// İhbar listesi: her senaryonun sağ altına üç yıldız
+		UCanvasPanel* List = Cast<UCanvasPanel>(Tree->FindWidget(TEXT("Panel_Ihbar")));
+		for (int32 i = 0; List && StarImage && i < TrainingIndex && RegisteredScenarios.IsValidIndex(i); ++i)
+		{
+			const UWidget* Button = Tree->FindWidget(FName(*FString::Printf(TEXT("Btn_S%d"), i)));
+			const UCanvasPanelSlot* ButtonSlot = Button ? Cast<UCanvasPanelSlot>(Button->Slot) : nullptr;
+			if (!ButtonSlot || !RegisteredScenarios[i]) continue;
+			const FVector2D Corner = ButtonSlot->GetPosition() + ButtonSlot->GetSize();
+			const int32 Stars = GetStars(RegisteredScenarios[i]->ScenarioId);
+			for (int32 k = 0; k < 3; ++k)
+			{
+				UImage* Star = Tree->ConstructWidget<UImage>();
+				Star->SetBrushFromTexture(StarImage);
+				Star->SetColorAndOpacity(k < Stars ? Gold : Empty);
+				Place(List, Star, Corner.X - 92.0f + k * 27.0f, Corner.Y - 36.0f, 25.0f, 25.0f);
+			}
+		}
+
+		// Sicil: başlık satırının sağında rütbe, puan ve ilerleme çubuğu
+		UCanvasPanel* Record = Cast<UCanvasPanel>(Tree->FindWidget(TEXT("Panel_Sicil")));
+		const UTextBlock* Sample = Cast<UTextBlock>(Tree->FindWidget(TEXT("Txt_Sicil")));
+		if (!Record || !Sample) continue;
+
+		auto AddText = [&](const TCHAR* Name, const FString& Text, int32 Size, const FLinearColor& Color, float X, float Y, float W)
+		{
+			UTextBlock* Block = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Name);
+			FSlateFontInfo Font = Sample->GetFont();
+			Font.Size = Size;
+			Font.TypefaceFontName = TEXT("Bold");
+			Block->SetFont(Font);
+			Block->SetText(FText::FromString(Text));
+			Block->SetColorAndOpacity(FSlateColor(Color));
+			Block->SetJustification(ETextJustify::Right);
+			Place(Record, Block, X, Y, W, 40.0f);
+		};
+		const int32 Rank = GetRankIndex(ServicePoints);
+		const int32 Next = GetRankStart(Rank + 1);
+		AddText(TEXT("Rutbe_Ad"), GetRankName(Rank), 24, Gold, 370.0f, 14.0f, 378.0f);
+		AddText(TEXT("Rutbe_Puan"), Next < 0 ? FString::Printf(TEXT("%d puan"), ServicePoints) : FString::Printf(TEXT("%d / %d puan"), ServicePoints, Next),
+			12, FLinearColor(0.60f, 0.66f, 0.76f), 370.0f, 60.0f, 378.0f);
+
+		auto AddBar = [&](float W, const FLinearColor& Color)
+		{
+			UImage* Bar = Tree->ConstructWidget<UImage>();
+			Bar->SetColorAndOpacity(Color);
+			Place(Record, Bar, 448.0f, 51.0f, W, 6.0f);
+		};
+		AddBar(300.0f, Empty);
+		AddBar(FMath::Max(2.0f, 300.0f * GetRankProgress(ServicePoints)), Gold);
+	}
 }
 
 int32 UFireSimGameInstance::GetBestScore(FName ScenarioId) const
@@ -396,6 +600,8 @@ bool UFireSimGameInstance::SaveProgress()
 
 	SaveObj->BestScoreByScenario = BestScoreByScenario;
 	SaveObj->BestTimeByScenario = BestTimeByScenario;
+	SaveObj->StarsByScenario = StarsByScenario;
+	SaveObj->ServicePoints = ServicePoints;
 	SaveObj->MasterVolume = MasterVolume;
 	SaveObj->GraphicsQualityLevel = GraphicsQualityLevel;
 	SaveObj->MouseSensitivity = MouseSensitivity;
@@ -417,6 +623,17 @@ void UFireSimGameInstance::LoadProgress()
 		{
 			BestScoreByScenario = Loaded->BestScoreByScenario;
 			BestTimeByScenario = Loaded->BestTimeByScenario;
+			StarsByScenario = Loaded->StarsByScenario;
+			ServicePoints = Loaded->ServicePoints;
+			if (ServicePoints <= 0)
+			{
+				// Rütbeden önceki kayıt: en iyi puanların toplamından başla
+				for (const TPair<FName, int32>& Best : BestScoreByScenario)
+				{
+					ServicePoints += Best.Key == FName(TEXT("Egitim")) ? 0 : Best.Value;
+				}
+			}
+			ServicePointsBeforeMission = ServicePoints;
 			MasterVolume = FMath::Clamp(Loaded->MasterVolume, 0.0f, 1.0f);
 			GraphicsQualityLevel = FMath::Clamp(Loaded->GraphicsQualityLevel, 0, 3);
 			MouseSensitivity = FMath::Clamp(Loaded->MouseSensitivity, 0.25f, 3.0f);

@@ -256,6 +256,37 @@ public:
 	/** Oyuncu olay yerine vardı mı? Görev yöneticisi yoksa true döner */
 	static bool HasPlayerReachedScene(const UWorld* World);
 
+	/** Yeni bir eşya tutuşabilir mi? İzin verirse sayacı başlatır; iki tutuşma arasında süre ve toplam sınır vardır */
+	static bool ReserveFurnitureFire(const UWorld* World);
+
+	/** Olay yerine varıştan ve son tutuşmadan sonra geçmesi gereken en kısa süre (sn) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mission|Fire", meta = (ClampMin = "0.0", ClampMax = "120.0"))
+	float SecondsBetweenFurnitureFires = 18.0f;
+
+	/** Bir görevde sonradan tutuşabilecek en fazla eşya sayısı */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mission|Fire", meta = (ClampMin = "0", ClampMax = "30"))
+	int32 MaxFurnitureFires = 6;
+
+	/** Hayvanlar aynı anda değil, sırayla tutuşur */
+	static bool ReserveAnimalFire(const UWorld* World);
+	static constexpr float SecondsBetweenAnimalFires = 12.0f;
+	float NextAnimalFireTime = -1.0f;
+
+	float NextFurnitureFireTime = -1.0f;
+	int32 FurnitureFireCount = 0;
+
+	// ----------------- YILDIZLAR -----------------
+	/** Üçüncü yıldız için görev sonunda kalması gereken süre (sn) */
+	static constexpr int32 StarSecondsLeft = 45;
+
+	/** Yapılan bütün hataların toplamı */
+	int32 GetMistakeCount() const;
+
+	/** 0: görevi tamamla, 1: hata yapma, 2: süre kalsın */
+	bool IsStarEarned(int32 Index) const;
+	int32 GetEarnedStars() const;
+	static FString GetStarGoal(int32 Index);
+
 	/** Merkez ihbar bildirim kartı görünürlük sayacı (sn) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Dispatch")
 	float DispatchCardTimer = 0.0f;

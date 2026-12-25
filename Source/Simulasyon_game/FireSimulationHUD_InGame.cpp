@@ -25,6 +25,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
 #include "Engine/Engine.h"
@@ -300,6 +301,7 @@ void AFireSimulationHUD::DrawGameplayHUD(AFireMissionManager* Manager, AFireTruc
 	else
 	{
 		DrawTaskCard(Manager);
+		DrawScorePopup(Manager);
 		DrawTopMessages(Manager, Truck ? nullptr : Firefighter);
 	}
 
@@ -423,7 +425,7 @@ void AFireSimulationHUD::DrawTaskCard(AFireMissionManager* Manager)
 	const float S = HudScale();
 	const float X = 24.0f * S;
 	const float Y = 24.0f * S;
-	const float W = 390.0f * S;
+	float W = 390.0f * S;
 	const float RowH = 25.0f * S;
 	const bool bAll = bIsMissionPanelExpanded;
 
@@ -440,6 +442,12 @@ void AFireSimulationHUD::DrawTaskCard(AFireMissionManager* Manager)
 		// Kapalıyken yalnızca sıradaki iki görev görünür
 		if (bAll || (!bDone && Rows.Num() < 2)) Rows.Add({ FireHudStyle::Clean(Title), bDone, bActive });
 	}
+	// Kutu en uzun görev adına göre genişler, yazı dışarı taşmaz
+	for (const FRow& Row : Rows)
+	{
+		W = FMath::Max(W, HudMeasure(Row.Title, 14.0f, Row.bActive).X + 58.0f * S);
+	}
+	W = FMath::Min(W, 470.0f * S);
 
 	struct FExtra { FString Key; FString Value; };
 	TArray<FExtra> Extra;
@@ -456,6 +464,7 @@ void AFireSimulationHUD::DrawTaskCard(AFireMissionManager* Manager)
 	const float FootH = 28.0f * S;
 	const float H = HeadH + (Rows.Num() + Extra.Num()) * RowH + (Extra.Num() > 0 ? 10.0f * S : 0.0f) + FootH;
 	HudPanel(X, Y, W, H, FireHudStyle::Orange);
+	TaskCardBottom = Y + H;
 
 	// Başlık: kalan süre ve sayılar
 	const int32 Remaining = FMath::Max(0, FMath::RoundToInt(Manager->MaxMissionTime - Manager->ElapsedTime));
@@ -499,6 +508,42 @@ void AFireSimulationHUD::DrawTaskCard(AFireMissionManager* Manager)
 		? TEXT("[TAB] Kapat   [J] Rehber düzeyi")
 		: FString::Printf(TEXT("[TAB] Bütün görevler (%d/%d)"), DoneCount, StepCount);
 	HudRichText(X + 18.0f * S, RY + 5.0f * S, Foot, 12.0f, FireHudStyle::Dim, false, true);
+}
+
+void AFireSimulationHUD::HudStar(float X, float Y, float Size, bool bEarned)
+{
+	if (!TexStar)
+	{
+		TexStar = LoadObject<UTexture2D>(nullptr, TEXT("/Game/FireSimulation/UI/T_Yildiz.T_Yildiz"));
+	}
+	DrawUITexture(TexStar, X, Y, Size, Size, bEarned ? FireHudStyle::Yellow : FireHudStyle::Track);
+}
+
+void AFireSimulationHUD::DrawScorePopup(AFireMissionManager* Manager)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (LastShownScore < 0)
+	{
+		LastShownScore = Manager->TotalScore;
+	}
+	if (Manager->TotalScore != LastShownScore)
+	{
+		// Art arda gelen puanlar tek yazıda toplanır
+		const int32 Change = Manager->TotalScore - LastShownScore;
+		PopupAmount = Now - PopupStart < 1.0f ? PopupAmount + Change : Change;
+		PopupStart = Now;
+		LastShownScore = Manager->TotalScore;
+	}
+
+	constexpr float Seconds = 1.8f;
+	const float Age = Now - PopupStart;
+	if (Age >= Seconds || PopupAmount == 0) return;
+
+	const float S = HudScale();
+	FLinearColor Color = PopupAmount > 0 ? FireHudStyle::Yellow : FireHudStyle::Red;
+	Color.A = FMath::Clamp((Seconds - Age) / 0.5f, 0.0f, 1.0f);
+	const float Slide = 14.0f * S * FMath::Square(1.0f - FMath::Clamp(Age / 0.2f, 0.0f, 1.0f));
+	HudText(42.0f * S, TaskCardBottom + 8.0f * S + Slide, FString::Printf(TEXT("%+d"), PopupAmount), 24.0f, Color, true);
 }
 
 void AFireSimulationHUD::DrawTopMessages(AFireMissionManager* Manager, AFirefighterCharacter* Firefighter)
@@ -1065,7 +1110,6 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 	AddMistake(TEXT("Yanlış görev sırası"), Manager->SequenceViolationCount);
 	AddMistake(TEXT("Yeniden tutuşan yangın"), Manager->ReignitionEventsCount);
 	AddMistake(TEXT("Patlayan varil"), Manager->BLEVEExplosionsCount);
-	AddMistake(TEXT("Kaybedilen hayvan"), Manager->LostForestAnimals);
 
 	const bool bTraining = Manager->TrainingDirector != nullptr;
 
@@ -1073,8 +1117,10 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 	const float RowH = 27.0f * S;
 	const float Pad = 34.0f * S;
 	const float HeadH = 118.0f * S;
-	const float FootH = 92.0f * S;
-	const float RightH = 132.0f * S + (1 + FMath::Max(1, Mistakes.Num())) * RowH;
+	const float RankH = bTraining || !bVictory ? 0.0f : 74.0f * S;
+	const float StarsH = bTraining ? 0.0f : 4.0f * RowH + 14.0f * S;
+	const float FootH = 92.0f * S + RankH;
+	const float RightH = 118.0f * S + StarsH + (1 + FMath::Max(1, Mistakes.Num())) * RowH;
 	const float BodyH = FMath::Max(Results.Num() * RowH, RightH);
 	const float W = 880.0f * S;
 	const float H = HeadH + BodyH + FootH;
@@ -1123,10 +1169,6 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 	}
 	if (bVictory && !bTraining)
 	{
-		// "S (Üstün Başarı)" metninin harfi
-		const FString Grade = Manager->GetScoreGrade().Left(1);
-		HudText(RX + RW - HudMeasure(Grade, 58.0f, true).X, BodyY - 2.0f * S, Grade, 58.0f, FireHudStyle::Green, true);
-
 		const UFireSimGameInstance* GI = Cast<UFireSimGameInstance>(GetGameInstance());
 		if (GI && Manager->ActiveScenarioData)
 		{
@@ -1138,8 +1180,27 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 		}
 	}
 
+	// Yıldızlar: puanın yanında büyük, altında koşullarıyla
+	float MY = BodyY + 118.0f * S;
+	if (!bTraining)
+	{
+		const float Big = 44.0f * S;
+		const int32 Earned = Manager->GetEarnedStars();
+		HudText(RX, MY, TEXT("YILDIZLAR"), 13.0f, FireHudStyle::Dim, true);
+		MY += RowH;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			HudStar(RX + RW - (3 - i) * (Big + 4.0f * S), BodyY + 14.0f * S, Big, i < Earned);
+
+			const bool bGot = Manager->IsStarEarned(i);
+			HudStar(RX, MY, 19.0f * S, bGot);
+			HudText(RX + 28.0f * S, MY, AFireMissionManager::GetStarGoal(i), 15.0f, bGot ? FireHudStyle::White : FireHudStyle::Dim, false);
+			MY += RowH;
+		}
+		MY += 14.0f * S;
+	}
+
 	// Hatalar
-	float MY = BodyY + 132.0f * S;
 	HudText(RX, MY, TEXT("HATALAR"), 13.0f, FireHudStyle::Dim, true);
 	MY += RowH;
 	if (Mistakes.Num() == 0)
@@ -1150,6 +1211,31 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 	{
 		DrawLine2(Line, RX, MY, RW);
 		MY += RowH;
+	}
+
+	// Rütbe: bu görevin kazancı çubukta sarı görünür
+	const UFireSimGameInstance* Career = Cast<UFireSimGameInstance>(GetGameInstance());
+	if (RankH > 0.0f && Career)
+	{
+		const float RankY = Y + HeadH + BodyH + 14.0f * S;
+		const float BarW = W - Pad * 2.0f;
+		const int32 Points = Career->ServicePoints;
+		const int32 Rank = UFireSimGameInstance::GetRankIndex(Points);
+		const bool bPromoted = Rank > UFireSimGameInstance::GetRankIndex(Career->ServicePointsBeforeMission);
+		const int32 Next = UFireSimGameInstance::GetRankStart(Rank + 1);
+		const FString Name = UFireSimGameInstance::GetRankName(Rank);
+		HudText(X + Pad, RankY, bPromoted ? FString::Printf(TEXT("Yeni rütben: %s"), *Name) : Name, 18.0f, bPromoted ? FireHudStyle::Green : FireHudStyle::White, true);
+
+		const FString Amount = Next < 0 ? FString::Printf(TEXT("%d puan"), Points)
+			: FString::Printf(TEXT("%d / %d   %s"), Points, Next, *UFireSimGameInstance::GetRankName(Rank + 1));
+		HudText(X + Pad + BarW - HudMeasure(Amount, 14.0f, false).X, RankY + 4.0f * S, Amount, 14.0f, FireHudStyle::Dim, false);
+
+		const float After = UFireSimGameInstance::GetRankProgress(Points);
+		const float Before = bPromoted ? 0.0f : UFireSimGameInstance::GetRankProgress(Career->ServicePointsBeforeMission);
+		const float BarY = RankY + 32.0f * S;
+		DrawRect(FireHudStyle::Track, X + Pad, BarY, BarW, 8.0f * S);
+		DrawRect(FireHudStyle::Yellow, X + Pad, BarY, BarW * After, 8.0f * S);
+		DrawRect(FireHudStyle::Orange, X + Pad, BarY, BarW * Before, 8.0f * S);
 	}
 
 	// Düğmeler: ana seçenek sarı

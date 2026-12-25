@@ -99,6 +99,19 @@ void ABreachDoorActor::ConfigureFromExistingDoor(UStaticMesh* ExistingMesh, cons
 		DoorLeafMesh->SetRelativeRotation(FRotator::ZeroRotator);
 		DoorLeafMesh->SetRelativeScale3D(LeafScale);
 
+		// Apartman kapısı camlı bir modeldir. Kilitli kapıdan içerisi görünmesin diye cam panel eski ahşap olur
+		if (UMaterialInterface* OldWood = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ModularCourtyard/Mats/MI_wooddoor.MI_wooddoor")))
+		{
+			for (int32 i = 0; i < DoorLeafMesh->GetNumMaterials(); ++i)
+			{
+				const UMaterialInterface* Current = DoorLeafMesh->GetMaterial(i);
+				if (Current && Current->GetName().Contains(TEXT("Glass")))
+				{
+					DoorLeafMesh->SetMaterial(i, OldWood);
+				}
+			}
+		}
+
 		// Kapı mesh'inin gerçek yerel bounding box'ına göre BlockingCollider'ı tam oturt
 		const FBoxSphereBounds LocalBounds = ExistingMesh->GetBounds();
 		const FVector ScaledOrigin = LocalBounds.Origin * LeafScale;

@@ -77,5 +77,14 @@ private:
 	UPROPERTY() TObjectPtr<class UTexture2D> TexSCBAVisor = nullptr;
 	UPROPERTY() TObjectPtr<class UTexture2D> TexVisorCondensation = nullptr;
 	UPROPERTY() TObjectPtr<class UFont> HintFont = nullptr;
+	UPROPERTY() TObjectPtr<class UTexture2D> TexStar = nullptr;
+
+	/** Puan değişince görev kutusunun altında kısa süre görünen "+200" yazısı */
+	void DrawScorePopup(AFireMissionManager* Manager);
+	void HudStar(float X, float Y, float Size, bool bEarned);
+	float TaskCardBottom = 0.0f;
+	int32 LastShownScore = -1;
+	int32 PopupAmount = 0;
+	float PopupStart = -100.0f;
 };
 

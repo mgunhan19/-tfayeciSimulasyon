@@ -215,7 +215,7 @@ public:
 	float FireDetectionRadius = 1150.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animal|AI", meta = (ClampMin = "100.0", ClampMax = "600.0"))
-	float IgnitionDistanceCm = 380.0f;
+	float IgnitionDistanceCm = 210.0f;
 
 	/** Güvenli tahliye bölgesi koordinatı */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animal|Rescue")
@@ -226,13 +226,13 @@ public:
 
 	// Yanan hayvanın koşarken yeni yangın tutuşturma aralığı (sn)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animal|Burning", meta = (ClampMin = "1.0", ClampMax = "15.0"))
-	float BurningSpreadInterval = 2.2f;
+	float BurningSpreadInterval = 6.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animal|Health", meta = (ClampMin = "0.5", ClampMax = "30.0"))
-	float BurningDamagePerSec = 2.6f;
+	float BurningDamagePerSec = 1.3f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animal|Health", meta = (ClampMin = "0.2", ClampMax = "15.0"))
-	float SmokeHeatDamagePerSec = 2.2f;
+	float SmokeHeatDamagePerSec = 0.5f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animal|Burning")
 	bool bIsOnFire = false;

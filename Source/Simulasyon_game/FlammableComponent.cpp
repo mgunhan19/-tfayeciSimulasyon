@@ -186,6 +186,12 @@ bool UFlammableComponent::ReceiveHeat(float HeatAmount, float DeltaTime, AFireAc
 
 	if (CurrentTemperature >= IgnitionTemperature)
 	{
+		// Eşyalar aynı anda değil, sırayla tutuşur. Sırası gelmeyen eşya tutuşma sınırında bekler
+		if (!AFireMissionManager::ReserveFurnitureFire(GetWorld()))
+		{
+			CurrentTemperature = IgnitionTemperature - 1.0f;
+			return false;
+		}
 		IgniteObject(SourceFire);
 		return true;
 	}

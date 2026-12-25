@@ -115,6 +115,21 @@ Ana menü bir itfaiye garajıdır. Ortada kırmızı itfaiye aracı durur, arkad
 - Tuşlar: ok tuşları senaryo değiştirir, Enter görevi başlatır, ESC paneli kapatır.
 - Renkler: koyu lacivert panel, turuncu çizgi, kırmızı vurgu, sarı başlat düğmesi.
 
+### Yıldız ve rütbe
+
+- Her görevde 3 yıldız vardır: görevi tamamla, hata yapma, en az 45 saniye kala bitir.
+- Kazanılan görevlerin puanı birikir. Rütbeler: İtfaiye Eri (0), İtfaiye Onbaşısı (2500), İtfaiye Çavuşu (7000), İtfaiye Amiri (15000), Grup Amiri (30000), İtfaiye Müdürü (60000).
+- Yıldızlar ihbar listesinde, rütbe Sicil panelinde ve görev sonunda görünür.
+- Yıldız ve rütbe hiçbir senaryoyu kilitlemez.
+- Oyun sırasında yalnızca puan değişimi sayı olarak görünür. Başka geri bildirim yazısı eklenmez.
+
+### Yükleme ekranı
+
+- Her harita geçişinde görünür. Siyah ekran kullanılmaz.
+- İçerik: senaryonun kendi görseli, adı, yeri, bir ipucu ve ilerleme çubuğu.
+- Yeni harita akıcı çalışınca kapanır. Açıkken görev süresi işlemez.
+- Kodda harita `OpenLevel` ile doğrudan açılmaz, `TravelWithLoadingScreen` kullanılır.
+
 ### Oyun içi ekran
 
 Ana menüyle aynı renkler kullanılır. Kutular üst üste binmez.

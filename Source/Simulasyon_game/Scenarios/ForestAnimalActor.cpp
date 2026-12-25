@@ -1113,22 +1113,22 @@ void AForestAnimalActor::UpdateHealthAndBurning(float DeltaTime)
 	// Aktif ateşe çok yaklaştıysa tutuşma kontrolü
 	if (!bIsOnFire)
 	{
+		float NearestFire = MAX_FLT;
 		for (TActorIterator<AFireActor> It(World); It; ++It)
 		{
-			if (*It && !It->IsExtinguished())
+			if (!It->IsExtinguished())
 			{
-				const float Dist = FVector::Dist2D(GetActorLocation(), It->GetActorLocation());
-				if (Dist < IgnitionDistanceCm)
-				{
-					IgniteAnimal();
-					break;
-				}
-				else if (Dist < 550.0f)
-				{
-					// Yakın ısı ve duman sağlığı yavaşça azaltır
-					Health = FMath::Max(0.0f, Health - SmokeHeatDamagePerSec * DeltaTime);
-				}
+				NearestFire = FMath::Min(NearestFire, static_cast<float>(FVector::Dist2D(GetActorLocation(), It->GetActorLocation())));
 			}
+		}
+		if (NearestFire < IgnitionDistanceCm && AFireMissionManager::ReserveAnimalFire(World))
+		{
+			IgniteAnimal();
+		}
+		else if (NearestFire < 550.0f)
+		{
+			// Yakın ısı ve duman sağlığı yavaşça azaltır. Yalnızca en yakın yangın sayılır, zarar üst üste binmez
+			Health = FMath::Max(0.0f, Health - SmokeHeatDamagePerSec * DeltaTime);
 		}
 	}
 	else

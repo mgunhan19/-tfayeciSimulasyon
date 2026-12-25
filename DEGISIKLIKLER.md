@@ -2,6 +2,61 @@
 
 En yeni kayıt en üstte durur. Her kayıt neyin, nerede ve neden değiştiğini yazar.
 
+## 2026-12-25 (28): Yavaş yayılan yangın, yıldızlar ve rütbe
+
+**Durum:** Yangın yayılması ölçüldü. Apartmanda varışta 4, 38 saniye sonra 5, 100 saniye sonra 11 yangın (eskiden 10 saniyede 12). Ormanda varışta 7, 46 saniye sonra 10, 109 saniye sonra 14. Derlendi. Hayvanlar sırayla tutuşuyor: müdahalesiz 46 saniyede ölen yok, 106 saniyede 8 hayvanın 5'i ölüyor (sıra eklenmeden önce 7). Menüdeki yıldızlar ve rütbe, puan bildirimi (+150) ve görev sonu ekranı apartmanda görüldü. Görev sonu ekranını görmek için yangınlar elle söndürüldü ve karakter taşındı; görev baştan sona oynanmadı.
+
+**Yangın:** Eşyalar aynı anda tutuşmaz. İlk eşya varıştan yaklaşık 18 saniye sonra, sonrakiler en az 18 saniye arayla tutuşur; bir görevde en fazla 6 eşya. Ormanda iki yeni yangın arası 6 saniyeden 15 saniyeye çıktı, ek yangın sınırı 24'ten 12'ye indi.
+
+**Hayvanlar:** Varıştan 46 saniye sonra 8 hayvanın hepsi ölüyordu, çünkü her yakın yangının dumanı ayrı zarar veriyordu. Artık yalnızca en yakın yangın zarar verir, yanan hayvan daha geç ölür ve hayvan ateşe daha yakınken tutuşur. İki hayvanın tutuşması arasında en az 12 saniye vardır. Kaybedilen hayvan "hata" sayılmaz; sonuç listesinde görünür.
+
+**Oyunlaştırma:** Görev başına 3 yıldız (tamamla, hata yapma, en az 45 saniye kala bitir). Kazanılan puanlar birikir ve rütbe yükselir. Puan değişince görev kutusunun altında kısa süre "+200" gibi bir sayı görünür. Yıldızlar hiçbir senaryoyu kilitlemez.
+
+| Nerede | Ne değişti |
+|---|---|
+| `FlammableComponent.cpp`, `FireMissionManager.*` | Eşyaların sırayla tutuşması (`ReserveFurnitureFire`). Yıldız koşulları |
+| `Scenarios/WildfireWindController.h` | Orman yayılma değerleri |
+| `Scenarios/ForestAnimalActor.*` | Hayvanların tutuşma mesafesi ve zarar değerleri |
+| `FireSimSaveGame.h`, `FireSimGameInstance.*` | Yıldız ve hizmet puanı kaydı, rütbeler, menüye yerleştirme (`DecorateMainMenu`) |
+| `FireSimulationHUD.h`, `FireSimulationHUD_InGame.cpp` | Puan bildirimi. Görev sonunda yıldızlar ve rütbe çubuğu |
+| `UI/T_Yildiz`, `Tools/yildiz/` | Yeni: yıldız simgesi (bu proje için çizildi) |
+| `DA_PaketIcerigi`, `Tools/paket/paket_listesi.json` | Yıldız simgesi eklendi (`DA_PaketIcerigi`: 219) |
+
+## 2026-12-25 (27): Yükleme ekranı ve küçük düzeltmeler
+
+**Yükleme ekranı:** Haritaya geçerken siyah ekran yerine senaryonun görseli, adı, yeri, bir ipucu ve ilerleme çubuğu görünür. Ekran, yeni harita akıcı çalışınca kapanır (en geç 7 saniye). Ana menüye dönüşte ve yeniden başlatmada da çıkar. Yükleme ekranı açıkken görev süresi işlemez.
+
+**Düzeltilen hatalar:**
+
+- Araç tavanındaki yeni merdiven havada duruyordu. Tavana oturdu.
+- Fabrikada araç kapının önüne park edince olay yerine varış algılanmıyordu. Artık bekleyen ambulansa 9 metre yaklaşmak da varış sayılır.
+- Apartmanın kilitli kapısı camlı bir modeldi ve içerisi görünüyordu. Cam panel eski ahşapla değişti.
+- Ana menü müziği iki dakika sonra susuyordu ve günlüğe sürekli hata yazılıyordu. Müzik bitince yeniden başlar.
+- Uzun görev adları sol üstteki kutudan taşıyordu. Kutu en uzun ada göre genişler.
+- Kaza yolundaki "YOUR STREET NAME" yazılı tabela yazısız trafik levhasıyla değişti.
+
+| Nerede | Ne değişti |
+|---|---|
+| `LoadingScreenSubsystem.*` | Yeni: yükleme ekranı ve geçiş sırası |
+| `FireSimGameInstance.*` | Harita geçişleri `TravelWithLoadingScreen` ile yapılır |
+| `FireMissionManager.cpp` | Yükleme ekranı açıkken süre ve ihbar bekler. Ambulansa yaklaşınca varış |
+| `BreachDoorActor.cpp` | Kilitli kapının cam paneli ahşap olur |
+| `FireSimulationHUD_InGame.cpp` | Görev kutusunun genişliği |
+| `Scenarios/TelescopicLadderActor.cpp` | Tavandaki merdivenin yeri |
+| `UI/Menu/WBP_AnaMenu` | Müziğin yeniden başlaması. Düğme yazıları tıklamayı tutmaz |
+| `Levels/Lvl_TrafficAccident` | `Fab_HwySign_Warn1` tabelasının modeli |
+| `UI/Yukleme/`, `Tools/yukleme/` | Yeni: 7 görsel (`T_Yukleme_*`). Oyunun kendi sahnelerinden alındı |
+| `DA_PaketIcerigi`, `Tools/paket/paket_listesi.json` | 7 görsel ve ahşap kapı malzemesi eklendi (`DA_PaketIcerigi`: 218) |
+
+**Oyunda görülenler:**
+
+- Yükleme ekranı beş senaryoda, yeniden başlatmada ve menüye dönüşte.
+- Merdivenin aracın önünden alınması, kedi alınırken yana dönen kamera, tırmanırken gizlenen ok.
+- Apartman, kaza ve fabrika: başlangıç, giyinme, direk ve olay yerine varış.
+- Kazada kapının kesilmesi ve sürücünün ambulansa teslimi.
+
+**Denenmeyenler:** Eğitimin yükleme ekranı, müziğin iki dakika sonra yeniden başlaması, bu üç senaryoda yangınları söndürüp görevi kazanma.
+
 ## 2026-12-25 (26): Direk, eğitim modu, ana menü, merdiven ve kedi
 
 **Direk:** Karakter direğe uzanır, iki eliyle tutunur, bacaklarını dolar ve en az üçte iki tur dönerek iner. Kamera karakterle dönmez.

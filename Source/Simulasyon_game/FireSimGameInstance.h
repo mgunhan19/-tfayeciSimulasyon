@@ -50,6 +50,17 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Progress")
 	TMap<FName, float> BestTimeByScenario;
 
+	/** Senaryo başına kazanılan en çok yıldız (0-3) */
+	UPROPERTY(BlueprintReadOnly, Category = "Progress")
+	TMap<FName, int32> StarsByScenario;
+
+	/** Bütün görevlerden biriken hizmet puanı; rütbeyi belirler */
+	UPROPERTY(BlueprintReadOnly, Category = "Progress")
+	int32 ServicePoints = 0;
+
+	/** Son görevden önceki hizmet puanı: görev sonu ekranı kazancı ve yeni rütbeyi gösterir */
+	int32 ServicePointsBeforeMission = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float MasterVolume = 1.0f;
 
@@ -78,6 +89,9 @@ public:
 	/** Kilide bakmadan haritayı açar (yeniden başlatma için) */
 	void LaunchScenario(UScenarioDataAsset* ScenarioAsset, EMissionDifficulty Difficulty);
 
+	/** Senaryo için yükleme ekranını açıp haritaya geçer. Senaryo boşsa ana menü içeriği gösterilir */
+	void TravelWithLoadingScreen(const FString& MapPath, const UScenarioDataAsset* ScenarioAsset, const FString& Options = FString());
+
 	UFUNCTION(BlueprintCallable, Category = "Scenario")
 	void RefreshScenarioCatalog();
 
@@ -89,6 +103,20 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Progress")
 	void RecordMissionResult(FName ScenarioId, int32 FinalScore, float ElapsedSeconds);
+
+	/** Kazanılan görevin yıldızını ve hizmet puanını ekler. Diske RecordMissionResult yazar */
+	void AddServiceResult(FName ScenarioId, int32 Stars, int32 Score);
+
+	UFUNCTION(BlueprintPure, Category = "Progress")
+	int32 GetStars(FName ScenarioId) const;
+
+	/** Hizmet puanına karşılık gelen rütbe sırası, adı ve başlangıç puanı */
+	static int32 GetRankIndex(int32 Points);
+	static FString GetRankName(int32 RankIndex);
+	/** Son rütbeden sonrası için -1 döner */
+	static int32 GetRankStart(int32 RankIndex);
+	/** Bir sonraki rütbeye doluluk oranı (0-1) */
+	static float GetRankProgress(int32 Points);
 
 	UFUNCTION(BlueprintPure, Category = "Progress")
 	int32 GetBestScore(FName ScenarioId) const;
@@ -111,6 +139,9 @@ public:
 	UScenarioDataAsset* FindScenarioByMapName(const FString& MapName) const;
 
 private:
+	/** Açılan ana menüye yıldızları ve rütbeyi yerleştirir */
+	void DecorateMainMenu();
+
 	UScenarioDataAsset* CreateRuntimeFallbackScenario(
 		FName Id,
 		EMissionScenario Type,

@@ -1,0 +1,3 @@
+Yükleme ekranı görselleri (1920x1080).
+Hepsi oyunun kendi sahnelerinden alındı, koyu geçişler sonradan eklendi.
+Unreal'daki yeri: /Game/FireSimulation/UI/Yukleme

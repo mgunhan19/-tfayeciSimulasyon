@@ -400,7 +400,7 @@ void ATelescopicLadderActor::Tick(float DeltaTime)
 	{
 		// Tavanın ortasında, arkadan öne uzanır
 		const FTransform Frame = Truck->GetActorTransform();
-		SetPose(Frame.TransformPositionNoScale(FVector(-330.0f, 0.0f, 252.0f)), Truck->GetActorRotation(), 0.0f);
+		SetPose(Frame.TransformPositionNoScale(FVector(-380.0f, 0.0f, 205.0f)), Truck->GetActorRotation(), 0.0f);
 	}
 
 	APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0);
