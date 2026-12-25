@@ -129,6 +129,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Grid", meta = (ClampMin = "50.0", ClampMax = "2000.0"))
 	float MaxFireHeightCm = 350.0f;
 
+	/** Yangın, haritadaki ilk yangınların çevresinden en fazla bu kadar uzağa yayılır (cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "100.0"))
+	float FireAreaMarginCm = 520.0f;
+
 	/** Rüzgâr yönünde yayılma hız çarpanı */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wildfire|Spread", meta = (ClampMin = "1.0", ClampMax = "8.0"))
 	float DownwindSpreadMultiplier = 4.6f;
@@ -227,6 +231,11 @@ public:
 
 	/** Verilen dünya konumunda yeni bir orman yangını odağı başlat (ör. yanan hayvan veya kor) */
 	UFUNCTION(BlueprintCallable, Category = "Wildfire|Spread")
+	/** Nokta oyuncunun ulaşabildiği yangın alanında mı? Kayalığın arkasını ve içini eler */
+	bool IsInsideFireArea(const FVector& WorldLocation) const;
+
+	FBox2D FireArea = FBox2D(ForceInit);
+
 	AFireActor* IgniteWildfireSpot(const FVector& WorldLocation, float InitialIntensity = 52.0f);
 
 	/** Rüzgâr yönünün pusula adını döndür (K, KD, D, GD, G, GB, B, KB) */

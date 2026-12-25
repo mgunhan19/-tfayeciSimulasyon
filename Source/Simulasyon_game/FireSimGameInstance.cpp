@@ -18,8 +18,8 @@ namespace
 void UFireSimGameInstance::Init()
 {
 	Super::Init();
-	RefreshScenarioCatalog();
 	LoadProgress();
+	RefreshScenarioCatalog();
 }
 
 void UFireSimGameInstance::Shutdown()
@@ -170,6 +170,44 @@ void UFireSimGameInstance::RefreshScenarioCatalog()
 			FVector(-1050.0f, -220.0f, 240.0f),
 			FVector(250.0f, 0.0f, 160.0f)));
 	}
+
+	// EĞİTİM: listede altıncı sıradadır (TrainingIndex)
+	RegisteredScenarios.SetNum(TrainingIndex);
+	RegisteredScenarios.Add(CreateRuntimeFallbackScenario(
+		TEXT("Egitim"),
+		EMissionScenario::Training,
+		TEXT("Eğitim"),
+		TEXT("İtfaiye Eğitim Sahası"),
+		TEXT("Eğitmen seni adım adım gezdirir: giyinme, direk, araç, hortum, köpük, elektrik, kapı, kazazede ve merdiven."),
+		bTrainingCompleted ? TEXT("Eğitimi istediğin zaman yeniden oynayabilirsin.") : TEXT("Senaryolar eğitim bitince açılır."),
+		TEXT(""),
+		TEXT("/Game/FireSimulation/Levels/Lvl_Egitim"),
+		FLinearColor(1.0f, 0.68f, 0.10f, 1.0f),
+		600.0f,
+		{ TEXT("Bütün eğitim adımlarını tamamla") },
+		true, true, false, false, 0.6f, 0.05f,
+		FVector(-22500.0f, -4900.0f, 900.0f),
+		FVector(-21000.0f, -4000.0f, 600.0f),
+		FVector(-20500.0f, -4900.0f, 300.0f),
+		FVector(-18000.0f, -4900.0f, 150.0f)));
+
+	if (!bTrainingCompleted)
+	{
+		for (int32 i = 0; i < TrainingIndex; ++i)
+		{
+			if (RegisteredScenarios[i])
+			{
+				RegisteredScenarios[i]->TacticalHint = FText::FromString(TEXT("KİLİTLİ: Önce eğitimi tamamla. Göreve Başla düğmesi eğitimi açar."));
+			}
+		}
+	}
+}
+
+void UFireSimGameInstance::MarkTrainingCompleted()
+{
+	bTrainingCompleted = true;
+	BestScoreByScenario.Add(TEXT("Egitim"), 100);
+	SaveProgress();
 }
 
 UScenarioDataAsset* UFireSimGameInstance::CreateRuntimeFallbackScenario(
@@ -225,6 +263,16 @@ UScenarioDataAsset* UFireSimGameInstance::CreateRuntimeFallbackScenario(
 }
 
 void UFireSimGameInstance::SelectAndLaunchScenario(UScenarioDataAsset* ScenarioAsset, EMissionDifficulty Difficulty)
+{
+	// Eğitim bitmeden hangi senaryo seçilirse seçilsin önce eğitim açılır
+	if (!bTrainingCompleted && RegisteredScenarios.IsValidIndex(TrainingIndex) && RegisteredScenarios[TrainingIndex])
+	{
+		ScenarioAsset = RegisteredScenarios[TrainingIndex];
+	}
+	LaunchScenario(ScenarioAsset, Difficulty);
+}
+
+void UFireSimGameInstance::LaunchScenario(UScenarioDataAsset* ScenarioAsset, EMissionDifficulty Difficulty)
 {
 	if (!ScenarioAsset || !GetWorld())
 	{
@@ -351,6 +399,7 @@ bool UFireSimGameInstance::SaveProgress()
 	SaveObj->MasterVolume = MasterVolume;
 	SaveObj->GraphicsQualityLevel = GraphicsQualityLevel;
 	SaveObj->MouseSensitivity = MouseSensitivity;
+	SaveObj->bTrainingCompleted = bTrainingCompleted;
 
 	const bool bSaved = UGameplayStatics::SaveGameToSlot(SaveObj, FireSimSaveSlot, FireSimSaveUserIndex);
 	if (!bSaved)
@@ -371,6 +420,7 @@ void UFireSimGameInstance::LoadProgress()
 			MasterVolume = FMath::Clamp(Loaded->MasterVolume, 0.0f, 1.0f);
 			GraphicsQualityLevel = FMath::Clamp(Loaded->GraphicsQualityLevel, 0, 3);
 			MouseSensitivity = FMath::Clamp(Loaded->MouseSensitivity, 0.25f, 3.0f);
+			bTrainingCompleted = Loaded->bTrainingCompleted;
 			UFireAudioHelper::SetMasterVolume(MasterVolume, GetWorld());
 			return;
 		}

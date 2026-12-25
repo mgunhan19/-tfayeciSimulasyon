@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireActor.h"
+#include "SceneNames.h"
 #include "FireHintSubsystem.h"
 #include "FireClassificationDataAsset.h"
 #include "FireMissionManager.h"
@@ -275,11 +276,7 @@ void AFireActor::InitializeNiagaraSystems()
 		{
 			AActor* Candidate = *It;
 			if (!Candidate || Candidate->IsHidden()) continue;
-#if WITH_EDITOR
-			const FString Lbl = Candidate->GetActorLabel();
-#else
-			const FString Lbl = Candidate->GetName();
-#endif
+			const FString Lbl = SceneNames::Get(Candidate);
 			if (Lbl.Contains(TEXT("Door"), ESearchCase::IgnoreCase) && !Lbl.Contains(TEXT("Doorway"), ESearchCase::IgnoreCase))
 			{
 				if (FVector::Dist(Candidate->GetActorLocation(), GetActorLocation()) < 580.0f)

@@ -2,8 +2,6 @@
 
 #include "FireSimulationHUD.h"
 #include "FireClassificationDataAsset.h"
-#include "ImageUtils.h"
-#include "Misc/Paths.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "FireMissionManager.h"
@@ -100,7 +98,7 @@ void AFireSimulationHUD::DrawHUD()
 
 	if (Manager->MissionStatus == EMissionStatus::SelectingScenario)
 	{
-		DrawScenarioSelectionMenu(Manager);
+		DrawMenuCurtain();
 		return;
 	}
 
@@ -136,24 +134,6 @@ void AFireSimulationHUD::EnsureUITexturesLoaded()
 	if (bUITexturesInitialized) return;
 	bUITexturesInitialized = true;
 
-	auto LoadUI = [](const TCHAR* FileName) -> UTexture2D*
-	{
-		const FString FullPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("FireSimulation/UI"), FileName);
-		if (FPaths::FileExists(FullPath))
-		{
-			return FImageUtils::ImportFileAsTexture2D(FullPath);
-		}
-		return nullptr;
-	};
-
-	TexKioskFrame = LoadUI(TEXT("UI_Kiosk_Frame.png"));
-	TexAlertBanner = LoadUI(TEXT("UI_Banner_Alert.png"));
-	TexBtnNavy = LoadUI(TEXT("UI_Btn_Navy.png"));
-	TexBtnFire = LoadUI(TEXT("UI_Btn_Fire.png"));
-	TexBtnGreen = LoadUI(TEXT("UI_Btn_Green.png"));
-	TexBtnRed = LoadUI(TEXT("UI_Btn_Red.png"));
-	TexSurvivalCard = LoadUI(TEXT("UI_Card_Survival.png"));
-	TexMedicalCard = LoadUI(TEXT("UI_Card_Medical.png"));
 	TexSCBAVisor = LoadObject<UTexture2D>(nullptr, TEXT("/Game/FireSimulation/UI/T_SCBA_VisorOverlay.T_SCBA_VisorOverlay"));
 	TexVisorCondensation = LoadObject<UTexture2D>(nullptr, TEXT("/Game/FireSimulation/UI/T_Visor_Condensation.T_Visor_Condensation"));
 }
@@ -477,4 +457,4 @@ void AFireSimulationHUD::DrawHints()
 	}
 }
 // Oyun içi ekran -> FireSimulationHUD_InGame.cpp
-// DrawScenarioSelectionMenu ve DrawIntroCinematicOverlay -> FireSimulationHUD_Menu.cpp içinde tanımlıdır.
+// DrawMenuCurtain ve DrawIntroCinematicOverlay -> FireSimulationHUD_Menu.cpp içinde tanımlıdır.

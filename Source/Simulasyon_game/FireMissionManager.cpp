@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireMissionManager.h"
+#include "TrainingDirector.h"
+#include "SceneNames.h"
 #include "FireHintSubsystem.h"
 #include "Engine/Engine.h"
 #include "FireClassificationDataAsset.h"
@@ -192,6 +194,7 @@ void AFireMissionManager::BeginPlay()
 				else if (MapName.Contains(TEXT("ApartmentFire"), ESearchCase::IgnoreCase)) ActiveScenario = EMissionScenario::ApartmentFire;
 				else if (MapName.Contains(TEXT("TrafficAccident"), ESearchCase::IgnoreCase)) ActiveScenario = EMissionScenario::TrafficAccident;
 				else if (MapName.Contains(TEXT("ChemicalFactory"), ESearchCase::IgnoreCase)) ActiveScenario = EMissionScenario::ChemicalFactory;
+				else if (MapName.Contains(TEXT("Egitim"), ESearchCase::IgnoreCase)) ActiveScenario = EMissionScenario::Training;
 				else if (MapName.Contains(TEXT("Scenario02"))) ActiveScenario = EMissionScenario::ElectricalFire;
 				else if (MapName.Contains(TEXT("Scenario03"))) ActiveScenario = EMissionScenario::GasLeakEmergency;
 				else if (MapName.Contains(TEXT("Scenario04"))) ActiveScenario = EMissionScenario::WarehouseChemical;
@@ -249,6 +252,17 @@ void AFireMissionManager::BeginPlay()
 			// Senaryo kesinleştikten SONRA zorluk, yangın sınıfı ve öncelik listesini başlat!
 			ApplyScenarioAndDifficulty();
 
+			if (ActiveScenario == EMissionScenario::Training)
+			{
+				FActorSpawnParameters TrainingParams;
+				TrainingParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				TrainingDirector = GetWorld()->SpawnActor<ATrainingDirector>(ATrainingDirector::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, TrainingParams);
+				if (TrainingDirector)
+				{
+					TrainingDirector->Initialize(this);
+				}
+			}
+
 			// 2. Her senaryo doğrudan istasyon nöbet odasında yataktan kalkma ve ihbar anından başlar!
 			const bool bWantIntro = (GI && GI->bPlayIntroCinematic);
 			if (bWantIntro && ActiveScenarioData)
@@ -301,11 +315,7 @@ void AFireMissionManager::ApplyBalancedLightingAndExposure()
 		UPointLightComponent* PLC = It->PointLightComponent;
 		if (!PLC) continue;
 
-#if WITH_EDITOR
-		const FString Lbl = It->GetActorLabel();
-#else
-		const FString Lbl = It->GetName();
-#endif
+		const FString Lbl = SceneNames::Get(*It);
 		// Eski 1000+ cd (lumen sanılarak girilmiş) ışıkları fiziksel candelas aralığına indirge
 		if (PLC->Intensity > 220.0f)
 		{
@@ -439,11 +449,7 @@ void AFireMissionManager::ApplyScenarioAndDifficulty()
 
 			if (ActiveScenario == EMissionScenario::KitchenFire)
 			{
-#if WITH_EDITOR
-				const FString Lbl = It->GetActorLabel();
-#else
-				const FString Lbl = It->GetName();
-#endif
+				const FString Lbl = SceneNames::Get(*It);
 				if (Lbl.Contains(TEXT("Kitchen"), ESearchCase::IgnoreCase))
 				{
 					It->FireClass = EFireClass::ClassK_KitchenOil;
@@ -552,6 +558,10 @@ void AFireMissionManager::FinishIntroCinematic()
 		{
 			IncidentLocation = SumLoc / (float)Count;
 		}
+		if (TrainingDirector)
+		{
+			IncidentLocation = ATrainingDirector::GetParkLocation();
+		}
 
 		UGameplayStatics::SetGamePaused(GetWorld(), false);
 		if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
@@ -579,6 +589,11 @@ void AFireMissionManager::TriggerDispatchAlarm()
 	}
 
 	bIsDispatchActive = true;
+	if (TrainingDirector)
+	{
+		// Eğitimde ihbar ve alarm yoktur, yalnızca süre işlemeye başlar
+		return;
+	}
 	DispatchCardTimer = 9.0f;
 
 	if (UWorld* World = GetWorld())
@@ -759,11 +774,7 @@ void AFireMissionManager::InitializeFlammableSceneActors()
 		}
 
 		// Sadece apartman içi mobilya/kapı gibi etiketli yanıcı nesneleri hedefle
-#if WITH_EDITOR
-		const FString Label = MeshActor->GetActorLabel();
-#else
-		const FString Label = MeshActor->GetName();
-#endif
+		const FString Label = SceneNames::Get(MeshActor);
 		if (!Label.StartsWith(TEXT("Apt_")))
 		{
 			continue;
@@ -934,10 +945,16 @@ void AFireMissionManager::Tick(float DeltaTime)
 		// Dinamik Duman & Isı Post-Process + Yapısal Çatırdama Güncellemesi
 		UpdateDynamicSmoke(DeltaTime);
 		// Bina sağlamlığı ve varil basıncı, oyuncu olay yerine varınca değişmeye başlar
-		if (bArrivedAtScene)
+		if (bArrivedAtScene && !TrainingDirector)
 		{
 			UpdateStructuralCreaks(DeltaTime);
 			UpdateChemicalBLEVE(DeltaTime);
+		}
+
+		// Eğitimde kaybetme yoktur
+		if (TrainingDirector)
+		{
+			return;
 		}
 
 		// Oyuncu Sağlık veya Oksijen sıfırlandığında görevi hemen kaybet ve Yeniden Başlama ekranını aç!
@@ -1003,7 +1020,7 @@ void AFireMissionManager::RestartCurrentScenario()
 	{
 		if (ActiveScenarioData)
 		{
-			GI->SelectAndLaunchScenario(ActiveScenarioData, Difficulty);
+			GI->LaunchScenario(ActiveScenarioData, Difficulty);
 			return;
 		}
 	}
@@ -1082,8 +1099,27 @@ void AFireMissionManager::RecordWrongAgentMistake(const FString& WarningMessage,
 	ShowHUDWarning(WarningMessage, 4.0f, FLinearColor(1.0f, 0.16f, 0.10f, 1.0f));
 }
 
+void AFireMissionManager::CompleteTraining()
+{
+	if (MissionStatus != EMissionStatus::InProgress)
+	{
+		return;
+	}
+	if (UFireSimGameInstance* GI = Cast<UFireSimGameInstance>(GetGameInstance()))
+	{
+		GI->MarkTrainingCompleted();
+	}
+	EnterVictoryState();
+}
+
 void AFireMissionManager::CheckMissionSuccess()
 {
+	// Eğitimin ne zaman bittiğine eğitim yöneticisi karar verir
+	if (TrainingDirector)
+	{
+		return;
+	}
+
 	// Canlı dünyadaki tüm yangın odaklarını doğrudan doğrula — 1 tane bile aktif alev varken görev ASLA bitmez!
 	int32 LiveTotalFires = 0;
 	int32 LiveExtinguishedFires = 0;
@@ -1126,25 +1162,30 @@ void AFireMissionManager::CheckMissionSuccess()
 			GI->RecordMissionResult(ScId, TotalScore, ElapsedTime);
 		}
 
-		MissionStatus = EMissionStatus::Victory;
-		OnMissionStateChanged.Broadcast(MissionStatus);
+		EnterVictoryState();
+	}
+}
 
-		// Oyuncunun söndürücüsünü durdur
-		if (AFirefighterCharacter* Player = Cast<AFirefighterCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0)))
-		{
-			Player->StopExtinguishAction();
-		}
+void AFireMissionManager::EnterVictoryState()
+{
+	MissionStatus = EMissionStatus::Victory;
+	OnMissionStateChanged.Broadcast(MissionStatus);
 
-		// Oyun sonu: Ekranın ortasında zafer paneli çıkarken oyun içi dünyadaki her şeyi dondur / durdur!
-		UGameplayStatics::SetGamePaused(GetWorld(), true);
+	// Oyuncunun söndürücüsünü durdur
+	if (AFirefighterCharacter* Player = Cast<AFirefighterCharacter>(UGameplayStatics::GetPlayerCharacter(GetWorld(), 0)))
+	{
+		Player->StopExtinguishAction();
+	}
 
-		if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
-		{
-			PC->SetIgnoreMoveInput(true);
-			PC->SetIgnoreLookInput(true);
-			PC->bShowMouseCursor = true;
-			PC->SetInputMode(FInputModeGameAndUI());
-		}
+	// Oyun sonu: Ekranın ortasında zafer paneli çıkarken oyun içi dünyadaki her şeyi dondur / durdur!
+	UGameplayStatics::SetGamePaused(GetWorld(), true);
+
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	{
+		PC->SetIgnoreMoveInput(true);
+		PC->SetIgnoreLookInput(true);
+		PC->bShowMouseCursor = true;
+		PC->SetInputMode(FInputModeGameAndUI());
 	}
 }
 
@@ -1561,7 +1602,8 @@ void AFireMissionManager::SetupApartmentBreachDoor()
 		(ActiveScenario == EMissionScenario::KitchenFire) ||
 		(ActiveScenario == EMissionScenario::ElectricalFire) ||
 		(ActiveScenario == EMissionScenario::GasLeakEmergency) ||
-		(ActiveScenario == EMissionScenario::NightMultiVictim);
+		(ActiveScenario == EMissionScenario::NightMultiVictim) ||
+		(ActiveScenario == EMissionScenario::Training);
 
 	if (!bIsBuildingScenario)
 	{
@@ -1582,11 +1624,7 @@ void AFireMissionManager::SetupApartmentBreachDoor()
 	AStaticMeshActor* ExistingFrontDoorway = nullptr;
 	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 	{
-#if WITH_EDITOR
-		const FString Lbl = It->GetActorLabel();
-#else
-		const FString Lbl = It->GetName();
-#endif
+		const FString Lbl = SceneNames::Get(*It);
 		if (!ExistingFrontDoor && Lbl.Contains(TEXT("Apt_Door_Front"), ESearchCase::IgnoreCase))
 		{
 			ExistingFrontDoor = *It;
@@ -1595,6 +1633,12 @@ void AFireMissionManager::SetupApartmentBreachDoor()
 		{
 			ExistingFrontDoorway = *It;
 		}
+	}
+
+	// Kasanın çarpışma kutusu açıklığı da kapatır; geçişi yalnızca kilitli kapı ve duvarlar keser
+	if (ExistingFrontDoorway)
+	{
+		ExistingFrontDoorway->SetActorEnableCollision(false);
 	}
 
 	FActorSpawnParameters SpawnParams;
@@ -1986,7 +2030,7 @@ bool AFireMissionManager::ResolveActiveGuidanceTarget(uint8 TaskTypeRaw, FVector
 		if (Ladder && Ladder->LadderState == ELadderState::CarriedByPlayer && Cat)
 		{
 			// Ağaç gövdesi altındaki ideal merdiven yerleştirme noktası
-			OutLoc = FVector(Cat->GetActorLocation().X - 135.0f, Cat->GetActorLocation().Y, 55.0f);
+			OutLoc = Ladder->GetPlacementSpot() + FVector(0.0f, 0.0f, 55.0f);
 			OutLabel = TEXT("[K] MERDİVENİ AĞACA SABİTLE");
 			OutColor = FLinearColor(1.0f, 0.84f, 0.16f, 1.0f);
 			return true;
@@ -2081,6 +2125,22 @@ bool AFireMissionManager::ResolveActiveGuidanceTarget(uint8 TaskTypeRaw, FVector
 
 void AFireMissionManager::UpdatePriorityAndGuidance(float DeltaTime)
 {
+	// Eğitimde ok ve ışık sütunu yolda ve sahada da açık kalır; hedefi eğitim yöneticisi verir
+	if (TrainingDirector)
+	{
+		EnsureGuidanceBeaconSpawned();
+		const APawn* Pawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
+		const AFirefighterCharacter* Walker = Cast<AFirefighterCharacter>(Pawn);
+		bLeftStation = bLeftStation || (Pawn && !Walker);
+		bHasPriorityTargetLocation = TrainingDirector->GetTarget(ActivePriorityTargetLocation, ActiveWaypointLabel, ActiveGuidanceColor);
+		if (IsValid(GuidanceBeacon))
+		{
+			GuidanceBeacon->UpdateBeaconState(bHasPriorityTargetLocation, ActivePriorityTargetLocation, ActiveGuidanceColor, true,
+				Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector);
+		}
+		return;
+	}
+
 	if (ActivePrioritySteps.Num() == 0)
 	{
 		return;
@@ -2355,7 +2415,7 @@ FString AFireMissionManager::GetCurrentActionInstruction() const
 		}
 	}
 
-	if (FF && FF->GetActorLocation().Z > 240.0f)
+	if (FF && FF->GetActorLocation().Z > 240.0f && !bArrivedAtScene)
 	{
 		for (TActorIterator<AFireStationPole> PoleIt(World); PoleIt; ++PoleIt)
 		{

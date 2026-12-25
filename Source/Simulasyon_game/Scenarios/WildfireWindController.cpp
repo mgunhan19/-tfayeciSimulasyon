@@ -18,6 +18,7 @@
 #include "Engine/DecalActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
+#include "Engine/OverlapResult.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
@@ -173,9 +174,23 @@ bool AWildfireWindController::FindReachableGround(const FVector& WorldLocation, 
 	return true;
 }
 
+bool AWildfireWindController::IsInsideFireArea(const FVector& WorldLocation) const
+{
+	return !FireArea.bIsValid || FireArea.IsInside(FVector2D(WorldLocation));
+}
+
 void AWildfireWindController::InitializeFireGrid()
 {
 	FireGrid.Empty();
+	FireArea = FBox2D(ForceInit);
+	for (TActorIterator<AFireActor> It(GetWorld()); It; ++It)
+	{
+		FireArea += FVector2D(It->GetActorLocation());
+	}
+	if (FireArea.bIsValid)
+	{
+		FireArea = FireArea.ExpandBy(FireAreaMarginCm);
+	}
 	const FVector Origin = GetActorLocation();
 	const float CellSize = FMath::Max(100.0f, GridCellSizeCm);
 
@@ -189,7 +204,7 @@ void AWildfireWindController::InitializeFireGrid()
 
 			// Gerçek arazi yüksekliğini (Z) örnekle — yokuş yukarı yangın fiziği (topografya) için!
 			FVector GroundPoint = Cell.WorldCenter;
-			Cell.bBurnable = FindReachableGround(Cell.WorldCenter, GroundPoint);
+			Cell.bBurnable = IsInsideFireArea(Cell.WorldCenter) && FindReachableGround(Cell.WorldCenter, GroundPoint);
 			Cell.WorldCenter.Z = GroundPoint.Z;
 
 			// Dere yakını doğal olarak ıslak/çıplak zemin; diğer alanlar kuru çalı veya orman örtüsü
@@ -614,9 +629,22 @@ AFireActor* AWildfireWindController::IgniteWildfireSpot(const FVector& WorldLoca
 
 	// Yangını gerçek zemine oturt; hortumun yetişemeyeceği yükseklikte yangın başlatma
 	FVector SpawnLocation;
-	if (!FindReachableGround(WorldLocation, SpawnLocation))
+	if (!IsInsideFireArea(WorldLocation) || !FindReachableGround(WorldLocation, SpawnLocation))
 	{
 		return nullptr;
+	}
+
+	// Kayanın, çadırın veya binanın içinde yangın başlamasın: oyuncu oraya ulaşamaz
+	TArray<FOverlapResult> Blockers;
+	World->OverlapMultiByObjectType(Blockers, SpawnLocation + FVector(0.0f, 0.0f, 100.0f), FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(55.0f));
+	for (const FOverlapResult& Blocker : Blockers)
+	{
+		const UPrimitiveComponent* Part = Blocker.GetComponent();
+		if (Part && Part->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block && Blocker.GetActor() && !Blocker.GetActor()->ActorHasTag(GroundActorTag))
+		{
+			return nullptr;
+		}
 	}
 	SpawnLocation.Z += 20.0f;
 

@@ -6,6 +6,9 @@
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireAudioHelper.h"
+#include "VictimAnimInstance.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -15,8 +18,20 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
-#include "DrawDebugHelpers.h"
 #include "Kismet/GameplayStatics.h"
+
+namespace
+{
+	/** Gövdenin direğe uzaklığı (cm): eller direği kavrar, göğüs değmez */
+	constexpr float GripRadius = 33.0f;
+	/** İnişten sonra direkten ayrılınan uzaklık (cm) */
+	constexpr float StepOffRadius = 64.0f;
+	constexpr float ReachTime = 0.55f;
+	constexpr float LandTime = 0.70f;
+	constexpr float StandHeight = 98.0f;
+	/** Yere basana kadar kameranın döndüğü açı; kalanı direkten ayrılırken tamamlanır */
+	constexpr float LandViewYaw = 105.0f;
+}
 
 AFireStationPole::AFireStationPole()
 {
@@ -31,6 +46,7 @@ AFireStationPole::AFireStationPole()
 	PoleMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 230.0f));
 	PoleMesh->SetRelativeScale3D(FVector(0.11f, 0.11f, 4.5f));
 	PoleMesh->SetCollisionProfileName(TEXT("BlockAll"));
+	PoleMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore); // Direk kamerayı oyuncunun içine itmesin
 
 	// Üst kat iniş tetikleyicisi
 	TopTriggerZone = CreateDefaultSubobject<USphereComponent>(TEXT("TopTriggerZone"));
@@ -67,6 +83,9 @@ AFireStationPole::AFireStationPole()
 void AFireStationPole::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Haritaya kayıtlı eski direklerde de geçerli olsun
+	PoleMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 	UStaticMesh* CylinderMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
@@ -125,14 +144,50 @@ void AFireStationPole::Tick(float DeltaTime)
 		}
 	}
 
-	// İstasyon Direğinden Yavaş & Kontrollü Kayma Süreci (3.5 - 4.5 sn)
-	if (bIsSliding && SlidingCharacter)
+	if (!bIsSliding || !SlidingCharacter)
 	{
-		SlideElapsed += DeltaTime;
+		return;
+	}
 
-		// İsteğe bağlı hız kontrolü: [S] veya [F] basılı tut -> güvenli sınırda hızlan, [W] basılı tut -> eldiven freni
+	const float Step = FMath::Min(DeltaTime, 0.05f);
+	SlideElapsed += Step;
+	PhaseTime += Step;
+	APlayerController* PC = Cast<APlayerController>(SlidingCharacter->GetController());
+
+	// 1. Direğe uzan ve tutun
+	if (SlidePhase == ESlidePhase::Reach)
+	{
+		const float Alpha = FMath::SmoothStep(0.0f, 1.0f, PhaseTime / ReachTime);
+		const float Rad = FMath::DegreesToRadians(StartAngle);
+		FVector OnPole = GetActorLocation() + FVector(FMath::Cos(Rad), FMath::Sin(Rad), 0.0f) * GripRadius;
+		OnPole.Z = SlideStartZ;
+		const FRotator FacePole(0.0f, StartAngle + 180.0f, 0.0f);
+		SlidingCharacter->SetActorLocationAndRotation(FMath::Lerp(ReachStart, OnPole, Alpha),
+			FQuat::Slerp(ReachStartRotation.Quaternion(), FacePole.Quaternion(), Alpha), false, nullptr, ETeleportType::TeleportPhysics);
+		UpdateGrip(Alpha);
+		if (PC)
+		{
+			PC->SetControlRotation(SavedControlRotation);
+		}
+		if (PhaseTime >= ReachTime)
+		{
+			SlidePhase = ESlidePhase::Slide;
+			PhaseTime = 0.0f;
+			if (SlideAudio)
+			{
+				SlideAudio->Play();
+			}
+		}
+		return;
+	}
+
+	const float GroundZ = GetActorLocation().Z + StandHeight;
+
+	// 2. Direğin çevresinde dönerek kay
+	if (SlidePhase == ESlidePhase::Slide)
+	{
+		// [S] veya [F] basılı: hızlan, [W] veya boşluk basılı: eldivenle frenle
 		float TargetSpeed = SlideSpeed;
-		APlayerController* PC = Cast<APlayerController>(SlidingCharacter->GetController());
 		if (PC)
 		{
 			if (PC->IsInputKeyDown(EKeys::S) || PC->IsInputKeyDown(EKeys::F))
@@ -145,63 +200,94 @@ void AFireStationPole::Tick(float DeltaTime)
 			}
 		}
 
-		// İnişe yaklaşırken otomatik yumuşak yavaşlama (bacaklarla frenleme — ayaklar zemine tam basar!)
-		const float GroundTargetZ = GetActorLocation().Z + 98.0f;
-		const float RemainingZ = FMath::Max(0.0f, CurrentSlideZ - GroundTargetZ);
+		// Yere yaklaşınca bacaklarla frenler
+		const float RemainingZ = FMath::Max(0.0f, CurrentSlideZ - GroundZ);
 		if (RemainingZ < 95.0f)
 		{
 			TargetSpeed = FMath::Lerp(48.0f, TargetSpeed, RemainingZ / 95.0f);
 		}
+		CurrentSlideSpeed = FMath::FInterpTo(CurrentSlideSpeed, TargetSpeed, Step, 5.0f);
+		CurrentSlideZ -= CurrentSlideSpeed * Step;
 
-		CurrentSlideSpeed = FMath::FInterpTo(CurrentSlideSpeed, TargetSpeed, DeltaTime, 5.0f);
-		CurrentSlideZ -= CurrentSlideSpeed * DeltaTime;
+		const float Progress = FMath::Clamp((SlideStartZ - CurrentSlideZ) / FMath::Max(1.0f, SlideStartZ - GroundZ), 0.0f, 1.0f);
+		CurrentAngle = StartAngle + SpinDegrees * FMath::InterpEaseInOut(0.0f, 1.0f, Progress, 1.3f);
+		PlaceOnPole(CurrentAngle, GripRadius, CurrentSlideZ);
+		UpdateGrip(1.0f);
 
-		// Direğe tutunma pozisyonu + hafif spiral/dikey hareket
-		FVector NewLoc = GetActorLocation();
-		NewLoc.X += 34.0f;
-		NewLoc.Z = CurrentSlideZ;
-		SlidingCharacter->SetActorLocation(NewLoc, false, nullptr, ETeleportType::TeleportPhysics);
-
-		// Direğe dönük duruş
-		const FRotator FacingPole = (GetActorLocation() - NewLoc).GetSafeNormal2D().Rotation();
-		SlidingCharacter->SetActorRotation(FacingPole);
-
-		// Hafif kamera sallantısı (sürtünme titreşimi)
-		if (PC && CameraShakeAmplitudeDeg > 0.0f)
+		// Kamera karakterle dönmez; kat boşluğunun kirişinin altına inince garaja bakan yöne dönmeye başlar
+		if (PC)
 		{
 			const float SpeedNorm = FMath::Clamp(CurrentSlideSpeed / MaxSafeSlideSpeed, 0.3f, 1.0f);
-			const float RollWobble = FMath::Sin(SlideElapsed * 16.0f) * CameraShakeAmplitudeDeg * SpeedNorm;
-			const float PitchWobble = FMath::Cos(SlideElapsed * 11.0f) * (CameraShakeAmplitudeDeg * 0.45f) * SpeedNorm;
-			FRotator ShakeRot = SavedControlRotation;
-			ShakeRot.Roll += RollWobble;
-			ShakeRot.Pitch += PitchWobble;
-			PC->SetControlRotation(ShakeRot);
-		}
-
-		// Eldiven sürtünme efekti (el hizasında hafif toz/sürtünme parçacıkları)
-		if (GetWorld() && FMath::FRand() < 0.55f)
-		{
-			const FVector GlovePos = GetActorLocation() + FVector(16.0f, FMath::FRandRange(-8.0f, 8.0f), (CurrentSlideZ - GetActorLocation().Z) + 42.0f);
-			DrawDebugPoint(GetWorld(), GlovePos, 6.0f, FColor(235, 220, 185), false, 0.14f);
+			FRotator View = SavedControlRotation;
+			View.Yaw += LandViewYaw * FMath::SmoothStep(0.72f, 1.0f, Progress);
+			View.Roll += FMath::Sin(SlideElapsed * 11.0f) * CameraShakeAmplitudeDeg * 0.35f * SpeedNorm;
+			PC->SetControlRotation(View);
 		}
 
 		if (SlideAudio && SlideAudio->IsPlaying())
 		{
 			SlideAudio->SetPitchMultiplier(FMath::Lerp(0.85f, 1.25f, FMath::Clamp((CurrentSlideSpeed - MinSafeSlideSpeed) / FMath::Max(1.0f, MaxSafeSlideSpeed - MinSafeSlideSpeed), 0.0f, 1.0f)));
 		}
+		UFireHintSubsystem::Show(this, 53, 0.1f, FColor::Cyan, TEXT("[S] Hızlan   [W] Yavaşla"));
 
-		if (GEngine)
+		if (CurrentSlideZ <= GroundZ)
 		{
-			const float ProgressPct = FMath::Clamp(1.0f - (RemainingZ / FMath::Max(1.0f, TopZ - BottomZ)), 0.0f, 1.0f) * 100.0f;
-			UFireHintSubsystem::Show(this, 53, 0.1f, FColor::Cyan,
-				FString::Printf(TEXT("🚒 [DİREKTEN İNİŞ: %%%.0f] [S/F] Hızlan  |  [W] Eldiven Freni"), ProgressPct));
+			CurrentSlideZ = GroundZ;
+			SlidePhase = ESlidePhase::Land;
+			PhaseTime = 0.0f;
+			if (SlideAudio)
+			{
+				SlideAudio->Stop();
+			}
+			if (UVictimAnimInstance* Anim = GetPoleAnim())
+			{
+				Anim->PlayPose(LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Land.MM_Land")), 0.0f, false, 1.0f, 0.12f);
+			}
 		}
-
-		if (CurrentSlideZ <= GroundTargetZ)
-		{
-			EndSlide();
-		}
+		return;
 	}
+
+	// 3. Yere bas, direği bırak ve garaja dön
+	const float Alpha = FMath::Clamp(PhaseTime / LandTime, 0.0f, 1.0f);
+	PlaceOnPole(0.0f, FMath::Lerp(GripRadius, StepOffRadius, FMath::SmoothStep(0.15f, 0.9f, Alpha)), GroundZ);
+	SlidingCharacter->SetActorRotation(FRotator(0.0f, 180.0f + 180.0f * FMath::SmoothStep(0.25f, 1.0f, Alpha), 0.0f));
+	UpdateGrip(1.0f - FMath::SmoothStep(0.0f, 0.45f, Alpha));
+	if (PC)
+	{
+		PC->SetControlRotation(FRotator(FMath::Lerp(SavedControlRotation.Pitch, -8.0f, Alpha),
+			SavedControlRotation.Yaw + FMath::Lerp(LandViewYaw, 180.0f, FMath::SmoothStep(0.0f, 1.0f, Alpha)), 0.0f));
+	}
+	if (Alpha >= 1.0f)
+	{
+		EndSlide();
+	}
+}
+
+UVictimAnimInstance* AFireStationPole::GetPoleAnim() const
+{
+	USkeletalMeshComponent* Body = SlidingCharacter ? SlidingCharacter->GetMesh() : nullptr;
+	return Body ? Cast<UVictimAnimInstance>(Body->GetAnimInstance()) : nullptr;
+}
+
+void AFireStationPole::PlaceOnPole(float AngleDegrees, float Radius, float Z)
+{
+	const float Rad = FMath::DegreesToRadians(AngleDegrees);
+	FVector Loc = GetActorLocation() + FVector(FMath::Cos(Rad), FMath::Sin(Rad), 0.0f) * Radius;
+	Loc.Z = Z;
+	SlidingCharacter->SetActorLocationAndRotation(Loc, FRotator(0.0f, FRotator::NormalizeAxis(AngleDegrees + 180.0f), 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void AFireStationPole::UpdateGrip(float Alpha)
+{
+	UVictimAnimInstance* Anim = GetPoleAnim();
+	if (!Anim)
+	{
+		return;
+	}
+	const FVector PoleAtBody(GetActorLocation().X, GetActorLocation().Y, SlidingCharacter->GetActorLocation().Z);
+	Anim->PoleLocal = SlidingCharacter->GetMesh()->GetComponentTransform().InverseTransformPosition(PoleAtBody);
+	Anim->PoleGripAlpha = FMath::Clamp(Alpha, 0.0f, 1.0f);
+	Anim->PoleTime = SlideElapsed;
 }
 
 void AFireStationPole::OnTopTriggerBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
@@ -243,12 +329,26 @@ void AFireStationPole::StartSlide(AFirefighterCharacter* Firefighter)
 	SlidingCharacter = Firefighter;
 	bIsSliding = true;
 	SlideElapsed = 0.0f;
+	PhaseTime = 0.0f;
+	SlidePhase = ESlidePhase::Reach;
 	CurrentSlideSpeed = SlideSpeed;
 	CurrentSlideZ = FMath::Max(Firefighter->GetActorLocation().Z, GetActorLocation().Z + TopZ + 44.0f);
+	SlideStartZ = CurrentSlideZ;
+	ReachStart = Firefighter->GetActorLocation();
+	ReachStartRotation = Firefighter->GetActorRotation();
+
+	// Oyuncu direğe hangi yandan geldiyse oradan tutunur; en az üçte iki tur döner ve garaja bakan yanda iner
+	const FVector FromPole = ReachStart - GetActorLocation();
+	StartAngle = FromPole.SizeSquared2D() > 25.0 ? FMath::RadiansToDegrees(FMath::Atan2(FromPole.Y, FromPole.X)) : 180.0f;
+	SpinDegrees = FMath::Fmod(720.0f - StartAngle, 360.0f);
+	if (SpinDegrees < 240.0f)
+	{
+		SpinDegrees += 360.0f;
+	}
+	CurrentAngle = StartAngle;
 
 	if (APlayerController* PC = Cast<APlayerController>(SlidingCharacter->GetController()))
 	{
-		// Kamera karakterin arkasında, kat boşluğunun içinde iner
 		SavedControlRotation = FRotator(-6.0f, 180.0f, 0.0f);
 		PC->SetControlRotation(SavedControlRotation);
 	}
@@ -259,10 +359,22 @@ void AFireStationPole::StartSlide(AFirefighterCharacter* Firefighter)
 		SlidingCharacter->GetCharacterMovement()->Velocity = FVector::ZeroVector;
 	}
 
+	// Ayak IK'sı ayakları zemine çekmesin diye kayarken sade animasyon oynatıcı kullanılır
+	if (USkeletalMeshComponent* Body = SlidingCharacter->GetMesh())
+	{
+		SavedAnimClass = Body->GetAnimClass();
+		Body->SetAnimInstanceClass(UVictimAnimInstance::StaticClass());
+		if (UVictimAnimInstance* Anim = GetPoleAnim())
+		{
+			Anim->PlayPose(LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle")), 0.0f, true, 1.0f, 0.0f);
+		}
+		UpdateGrip(0.0f);
+	}
+
 	if (USpringArmComponent* Boom = SlidingCharacter->GetCameraBoom())
 	{
-		Boom->TargetArmLength = 210.0f;
-		Boom->SocketOffset = FVector(0.0f, 22.0f, 35.0f);
+		Boom->TargetArmLength = 235.0f;
+		Boom->SocketOffset = FVector(0.0f, 22.0f, 25.0f);
 		Boom->ProbeSize = 6.0f;
 		Boom->bEnableCameraLag = false;
 	}
@@ -272,13 +384,6 @@ void AFireStationPole::StartSlide(AFirefighterCharacter* Firefighter)
 		UFireAudioHelper::ConfigureAudioComponent(SlideAudio, EFireAudioCategory::Equipment);
 		SlideAudio->SetSound(UFireAudioHelper::GetPoleSlideSound());
 		SlideAudio->SetVolumeMultiplier(0.95f * UFireAudioHelper::GetEffectiveVolume());
-		SlideAudio->Play();
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(50, 5.0f, FColor::Yellow,
-			TEXT("🚒 [İSTASYON DİREĞİNDEN İNİLİYOR] [S/F] Hızlan | [W] Eldiven Freni — Garaja iniş..."));
 	}
 }
 
@@ -294,10 +399,7 @@ void AFireStationPole::EndSlide()
 	// Kamera roll açısını temizle ve kontrolü tamamen serbest bırak
 	if (APlayerController* PC = Cast<APlayerController>(SlidingCharacter->GetController()))
 	{
-		FRotator CleanRot = PC->GetControlRotation();
-		CleanRot.Roll = 0.0f;
-		CleanRot.Yaw = 0.0f;
-		PC->SetControlRotation(CleanRot);
+		PC->SetControlRotation(FRotator(-8.0f, 0.0f, 0.0f));
 	}
 	if (USpringArmComponent* Boom = SlidingCharacter->GetCameraBoom())
 	{
@@ -307,9 +409,15 @@ void AFireStationPole::EndSlide()
 		Boom->bEnableCameraLag = true;
 	}
 
-	// Garajda itfaiye aracının yanındaki temiz alana indir (ayaklar tam zemine basar, araca dönük!)
-	const FVector LandingLoc = GetActorLocation() + FVector(135.0f, 0.0f, 98.0f);
-	SlidingCharacter->SetActorLocationAndRotation(LandingLoc, FRotator(0.0f, 0.0f, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+	PlaceOnPole(0.0f, StepOffRadius, GetActorLocation().Z + StandHeight);
+	SlidingCharacter->SetActorRotation(FRotator::ZeroRotator);
+	if (USkeletalMeshComponent* Body = SlidingCharacter->GetMesh())
+	{
+		if (SavedAnimClass)
+		{
+			Body->SetAnimInstanceClass(SavedAnimClass);
+		}
+	}
 
 	if (SlidingCharacter->GetCharacterMovement())
 	{

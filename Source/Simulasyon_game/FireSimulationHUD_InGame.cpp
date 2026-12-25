@@ -3,6 +3,7 @@
 
 #include "FireSimulationHUD.h"
 #include "FireMissionManager.h"
+#include "TrainingDirector.h"
 #include "FireSimGameInstance.h"
 #include "Scenarios/ScenarioDataAsset.h"
 #include "FirefighterCharacter.h"
@@ -49,7 +50,7 @@ namespace FireHudStyle
 	{
 		static const TSet<FString> Keys = {
 			TEXT("E"), TEXT("V"), TEXT("R"), TEXT("F"), TEXT("K"), TEXT("H"), TEXT("T"), TEXT("Q"), TEXT("J"), TEXT("N"), TEXT("M"),
-			TEXT("P"), TEXT("U"), TEXT("C"), TEXT("X"), TEXT("W"), TEXT("S"), TEXT("1"), TEXT("2"), TEXT("3"),
+			TEXT("P"), TEXT("U"), TEXT("C"), TEXT("X"), TEXT("W"), TEXT("A"), TEXT("S"), TEXT("D"), TEXT("SOL TIK"), TEXT("1"), TEXT("2"), TEXT("3"),
 			TEXT("W/S"), TEXT("S/F"), TEXT("TAB"), TEXT("ESC") };
 		return Keys.Contains(Token);
 	}
@@ -264,6 +265,12 @@ void AFireSimulationHUD::DrawGameplayHUD(AFireMissionManager* Manager, AFireTruc
 		DrawRect(FLinearColor(0.92f, 0.95f, 0.98f, SteamAlpha), 0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY);
 	}
 
+	if (Firefighter && Firefighter->bIsSleepingInBed && Manager->TrainingDirector)
+	{
+		DrawTrainingCard(Manager, Firefighter);
+		return;
+	}
+
 	if (Firefighter && Firefighter->bIsSleepingInBed)
 	{
 		float BedY = Canvas->SizeY * 0.40f;
@@ -286,8 +293,15 @@ void AFireSimulationHUD::DrawGameplayHUD(AFireMissionManager* Manager, AFireTruc
 	}
 
 	DrawObjectiveMarker(Manager);
-	DrawTaskCard(Manager);
-	DrawTopMessages(Manager, Truck ? nullptr : Firefighter);
+	if (Manager->TrainingDirector)
+	{
+		DrawTrainingCard(Manager, Truck ? nullptr : Firefighter);
+	}
+	else
+	{
+		DrawTaskCard(Manager);
+		DrawTopMessages(Manager, Truck ? nullptr : Firefighter);
+	}
 
 	if (Truck)
 	{
@@ -345,6 +359,62 @@ void AFireSimulationHUD::DrawGameplayHUD(AFireMissionManager* Manager, AFireTruc
 			: TEXT("[R] Hortum   [2] Balta   [3] Termal   [F] Fener");
 		const float KW = HudRichText(0, 0, Keys, 13.0f, FireHudStyle::Dim, false, false);
 		HudRichText(Canvas->SizeX - KW - 24.0f * S, Canvas->SizeY - 40.0f * S, Keys, 13.0f, FireHudStyle::White, false, true);
+	}
+}
+
+void AFireSimulationHUD::DrawTrainingCard(AFireMissionManager* Manager, AFirefighterCharacter* Firefighter)
+{
+	const ATrainingDirector* Training = Manager->TrainingDirector;
+	if (!Training) return;
+
+	const float S = HudScale();
+	const float W = FMath::Min(860.0f * S, Canvas->SizeX - 48.0f * S);
+	const float Pad = 22.0f * S;
+	const float X = (Canvas->SizeX - W) * 0.5f;
+	const float Y = 24.0f * S;
+
+	TArray<FString> Task;
+	TArray<FString> Why;
+	HudWrap(Training->GetInstruction(), 21.0f, true, W - Pad * 2.0f, 2, Task);
+	HudWrap(Training->GetExplanation(), 15.0f, false, W - Pad * 2.0f, 2, Why);
+	const float TaskH = HudMeasure(TEXT("Ag"), 21.0f, true).Y + 5.0f * S;
+	const float WhyH = HudMeasure(TEXT("Ag"), 15.0f, false).Y + 3.0f * S;
+	const float HeadH = 34.0f * S;
+	const float H = 14.0f * S + HeadH + Task.Num() * TaskH + 4.0f * S + Why.Num() * WhyH + 14.0f * S;
+	HudPanel(X, Y, W, H, FireHudStyle::Yellow);
+
+	const int32 Count = ATrainingDirector::GetStepCount();
+	const int32 Done = Training->IsFinished() ? Count : Training->GetStepNumber() - 1;
+	const FString Counter = FString::Printf(TEXT("%d / %d"), Training->GetStepNumber(), Count);
+	HudText(X + Pad, Y + 11.0f * S, TEXT("EĞİTİM"), 13.0f, FireHudStyle::Yellow, true);
+	HudText(X + W - Pad - HudMeasure(Counter, 13.0f, true).X, Y + 11.0f * S, Counter, 13.0f, FireHudStyle::White, true);
+
+	// Her adım için bir parça
+	const float Gap = 3.0f * S;
+	const float PartW = (W - Pad * 2.0f - Gap * (Count - 1)) / Count;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FLinearColor Color = i < Done ? FireHudStyle::Green : (i == Done ? FireHudStyle::Yellow : FireHudStyle::Track);
+		DrawRect(Color, X + Pad + i * (PartW + Gap), Y + 33.0f * S, PartW, 5.0f * S);
+	}
+
+	float TY = Y + 14.0f * S + HeadH;
+	for (const FString& Line : Task)
+	{
+		HudRichText(X + Pad, TY, Line, 21.0f, FireHudStyle::White, true, true);
+		TY += TaskH;
+	}
+	TY += 4.0f * S;
+	for (const FString& Line : Why)
+	{
+		HudRichText(X + Pad, TY, Line, 15.0f, FLinearColor(0.72f, 0.78f, 0.88f, 1.0f), false, true);
+		TY += WhyH;
+	}
+
+	float WarnY = Y + H + 8.0f * S;
+	if (Manager->HUDWarningTimer > 0.0f && !Manager->HUDWarningMessage.IsEmpty())
+	{
+		HudMessage(WarnY, TEXT("DİKKAT"), FireHudStyle::Clean(Manager->HUDWarningMessage), TEXT(""), FireHudStyle::Red, 15.0f);
 	}
 }
 
@@ -496,6 +566,10 @@ FString AFireSimulationHUD::GetNearbyInteractionText(AFireMissionManager* Manage
 		{
 			for (TActorIterator<AFireStationPole> PoleIt(GetWorld()); PoleIt; ++PoleIt)
 			{
+				if (PoleIt->bIsSliding)
+				{
+					return TEXT("");
+				}
 				if (FVector::Dist2D(FPos, PoleIt->GetActorLocation()) < 350.0f && FPos.Z > 200.0f)
 				{
 					NearbyInteractionText = Firefighter->bHasEquippedTurnoutGear
@@ -571,7 +645,9 @@ FString AFireSimulationHUD::GetNearbyInteractionText(AFireMissionManager* Manage
 				}
 			}
 		}
-		if (NearbyInteractionText.IsEmpty() && !bNearLockedDoor && !bNearPriorityInteractable)
+		// Eğitimde araca binme adımı geçince bu yazı çıkmaz
+		const bool bTruckPromptAllowed = !Firefighter->GetPoseAnim() && (!Manager->TrainingDirector || Manager->TrainingDirector->IsTruckStep());
+		if (NearbyInteractionText.IsEmpty() && !bNearLockedDoor && !bNearPriorityInteractable && bTruckPromptAllowed)
 		{
 			for (TActorIterator<AFireTruckVehicle> TruckIt(GetWorld()); TruckIt; ++TruckIt)
 			{
@@ -747,7 +823,8 @@ void AFireSimulationHUD::DrawDrivingOverlay(AFireTruckVehicle* Truck)
 void AFireSimulationHUD::DrawObjectiveMarker(AFireMissionManager* Manager)
 {
 	// Yön okları yalnızca istasyonda gösterilir
-	if (Manager->GuidanceLevelIndex >= 2 || !Manager->bHasPriorityTargetLocation || Manager->bLeftStation || Manager->bArrivedAtScene) return;
+	if (!Manager->bHasPriorityTargetLocation) return;
+	if (!Manager->TrainingDirector && (Manager->GuidanceLevelIndex >= 2 || Manager->bLeftStation || Manager->bArrivedAtScene)) return;
 
 	const float S = HudScale();
 	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(GetWorld(), 0);
@@ -990,6 +1067,8 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 	AddMistake(TEXT("Patlayan varil"), Manager->BLEVEExplosionsCount);
 	AddMistake(TEXT("Kaybedilen hayvan"), Manager->LostForestAnimals);
 
+	const bool bTraining = Manager->TrainingDirector != nullptr;
+
 	// Ölçüler: solda sonuçlar, sağda puan ve hatalar
 	const float RowH = 27.0f * S;
 	const float Pad = 34.0f * S;
@@ -1007,7 +1086,7 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 	DrawRect(Accent, X, Y, W, 5.0f * S);
 
 	// Başlık
-	HudText(X + Pad, Y + 24.0f * S, bVictory ? TEXT("GÖREV TAMAMLANDI") : TEXT("GÖREV BAŞARISIZ"), 32.0f, FireHudStyle::White, true);
+	HudText(X + Pad, Y + 24.0f * S, bTraining ? TEXT("EĞİTİM TAMAMLANDI") : (bVictory ? TEXT("GÖREV TAMAMLANDI") : TEXT("GÖREV BAŞARISIZ")), 32.0f, FireHudStyle::White, true);
 	const FString Scenario = FireHudStyle::Clean(Manager->GetScenarioDisplayName());
 	const FString Sub = (bVictory || Manager->FailureReason.IsEmpty()) ? Scenario : FireHudStyle::Clean(Manager->FailureReason);
 	HudText(X + Pad, Y + 74.0f * S, Sub, 16.0f, bVictory ? FireHudStyle::Dim : FireHudStyle::Yellow, false);
@@ -1031,9 +1110,18 @@ void AFireSimulationHUD::DrawMissionEndScreen(AFireMissionManager* Manager, bool
 	// Puan
 	const float RX = X + Pad + LeftW + 44.0f * S;
 	const float RW = X + W - Pad - RX;
-	HudText(RX, BodyY, TEXT("PUAN"), 13.0f, FireHudStyle::Dim, true);
-	HudText(RX, BodyY + 16.0f * S, FString::FromInt(Manager->TotalScore), 44.0f, FireHudStyle::Yellow, true);
-	if (bVictory)
+	if (bTraining)
+	{
+		HudText(RX, BodyY, TEXT("SENARYOLAR"), 13.0f, FireHudStyle::Dim, true);
+		HudText(RX, BodyY + 16.0f * S, TEXT("Açıldı"), 40.0f, FireHudStyle::Green, true);
+		HudText(RX, BodyY + 84.0f * S, TEXT("Ana menüden görevini seç"), 15.0f, FireHudStyle::White, false);
+	}
+	else
+	{
+		HudText(RX, BodyY, TEXT("PUAN"), 13.0f, FireHudStyle::Dim, true);
+		HudText(RX, BodyY + 16.0f * S, FString::FromInt(Manager->TotalScore), 44.0f, FireHudStyle::Yellow, true);
+	}
+	if (bVictory && !bTraining)
 	{
 		// "S (Üstün Başarı)" metninin harfi
 		const FString Grade = Manager->GetScoreGrade().Left(1);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FirefighterCharacter.h"
+#include "SceneNames.h"
 #include "FireExtinguisher.h"
 #include "FireClassificationDataAsset.h"
 #include "FireActor.h"
@@ -60,6 +61,9 @@
 AFirefighterCharacter::AFirefighterCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	// Doğum noktası doluysa oyun karaktersiz başlamasın; BeginPlay karakteri zaten yatağa taşır
+	SpawnCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	// Karakter kapsülü duvarların içinden asla geçemez (Katı WorldStatic çarpışması ve CCD):
 	if (GetCapsuleComponent())
@@ -239,7 +243,7 @@ void AFirefighterCharacter::BeginPlay()
 			for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 			{
 				AActor* A = *It;
-				const FString Label = A->GetActorLabel();
+				const FString Label = SceneNames::Get(A);
 				const FString Name = A->GetName();
 				if (Label.Contains(TEXT("Gercekci_itfaye"), ESearchCase::IgnoreCase) ||
 					Name.Contains(TEXT("Gercekci_itfaye"), ESearchCase::IgnoreCase) ||
@@ -278,11 +282,7 @@ void AFirefighterCharacter::BeginPlay()
 		AFireStationPole* FoundPoleActor = nullptr;
 		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 		{
-#if WITH_EDITOR
-			const FString Lbl = It->GetActorLabel();
-#else
-			const FString Lbl = It->GetName();
-#endif
+			const FString Lbl = SceneNames::Get(*It);
 			if (Lbl.Equals(TEXT("Station_Bed1"), ESearchCase::IgnoreCase)
 				|| (!FoundBedActor && Lbl.Contains(TEXT("Station_Bed1"), ESearchCase::IgnoreCase) && !Lbl.Contains(TEXT("Pillow"), ESearchCase::IgnoreCase) && !Lbl.Contains(TEXT("Cover"), ESearchCase::IgnoreCase)))
 			{
@@ -431,11 +431,7 @@ void AFirefighterCharacter::BeginPlay()
 				AActor* ExistingLockerProp = nullptr;
 				for (TActorIterator<AActor> PropIt(GetWorld()); PropIt; ++PropIt)
 				{
-#if WITH_EDITOR
-					const FString PLbl = PropIt->GetActorLabel();
-#else
-					const FString PLbl = PropIt->GetName();
-#endif
+					const FString PLbl = SceneNames::Get(*PropIt);
 					if (PLbl.Contains(TEXT("Station_Lockers"), ESearchCase::IgnoreCase))
 					{
 						ExistingLockerProp = *PropIt;
@@ -504,11 +500,7 @@ void AFirefighterCharacter::BeginPlay()
 			}
 			for (TActorIterator<AStaticMeshActor> PartIt(GetWorld()); PartIt; ++PartIt)
 			{
-#if WITH_EDITOR
-				const FString PartLabel = PartIt->GetActorLabel();
-#else
-				const FString PartLabel = PartIt->GetName();
-#endif
+				const FString PartLabel = SceneNames::Get(*PartIt);
 				if (!PartLabel.Contains(TEXT("Station_Bed1_"), ESearchCase::IgnoreCase)
 					|| FVector::Dist2D(PartIt->GetActorLocation(), BedOrigin) > 250.0f)
 				{
@@ -591,7 +583,8 @@ void AFirefighterCharacter::BeginPlay()
 	}
 
 	// Her haritanın kendi ışık tasarımı korunur; yalnızca aşırı yüksek değerler varsa güvenli sınıra çekilir
-	if (GetWorld())
+	// Eğitim sahası bilerek gündüzdür: orada güneş kısılmaz
+	if (GetWorld() && !GetWorld()->GetMapName().Contains(TEXT("Lvl_Egitim")))
 	{
 		for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
 		{
@@ -658,6 +651,7 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 	}
 	UpdateActionAnimations(DeltaTime);
 	UpdateBedAnimation(DeltaTime);
+	UpdatePoseGait();
 	UpdateHoseHoldAnimation(DeltaTime);
 	UpdateCameraView(DeltaTime);
 	if (RadioMessageTimer > 0.0f)
@@ -924,7 +918,7 @@ void AFirefighterCharacter::Tick(float DeltaTime)
 		}
 
 		// 7. R Tuşu: Hortumu İtfaiye Aracından Çek / İkinci R ile Olduğu Yere Bırak / Yerdeki Hortumu Tekrar Al!
-		if (!bActionLocked && PC->WasInputKeyJustPressed(EKeys::R))
+		if (!bActionLocked && !GetPoseAnim() && PC->WasInputKeyJustPressed(EKeys::R))
 		{
 			if (bHasTruckHose)
 			{
@@ -1585,12 +1579,23 @@ void AFirefighterCharacter::BeginSleepInBed(const FVector& BedCenter, const FVec
 	if (AController* Ctrl = GetController())
 	{
 		const FVector Look = (HeadDirection * 0.75f - BestSide * 0.65f).GetSafeNormal2D();
-		Ctrl->SetControlRotation(FRotator(-32.0f, Look.Rotation().Yaw, 0.0f));
+		BedViewRotation = FRotator(-32.0f, Look.Rotation().Yaw, 0.0f);
+		BedViewLockTimer = 2.0f;
+		Ctrl->SetControlRotation(BedViewRotation);
 	}
 }
 
 void AFirefighterCharacter::UpdateBedAnimation(float DeltaTime)
 {
+	if (BedViewLockTimer > 0.0f)
+	{
+		BedViewLockTimer -= FMath::Min(DeltaTime, 0.1f);
+		if (AController* Ctrl = GetController())
+		{
+			Ctrl->SetControlRotation(BedViewRotation);
+		}
+	}
+
 	if (!bGettingOutOfBed)
 	{
 		return;
@@ -1632,6 +1637,59 @@ void AFirefighterCharacter::UpdateBedAnimation(float DeltaTime)
 			GetCharacterMovement()->Velocity = FVector::ZeroVector;
 		}
 	}
+}
+
+UVictimAnimInstance* AFirefighterCharacter::GetPoseAnim() const
+{
+	return (PoseReasons.Num() > 0 && GetMesh()) ? Cast<UVictimAnimInstance>(GetMesh()->GetAnimInstance()) : nullptr;
+}
+
+UVictimAnimInstance* AFirefighterCharacter::SetPoseOverride(FName Reason, bool bEnable)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body)
+	{
+		return nullptr;
+	}
+	if (bEnable)
+	{
+		if (PoseReasons.Num() == 0)
+		{
+			PoseSavedAnimClass = Body->GetAnimClass();
+			Body->SetAnimInstanceClass(UVictimAnimInstance::StaticClass());
+			PoseGait = -1;
+		}
+		PoseReasons.Add(Reason);
+		UpdatePoseGait();
+	}
+	else if (PoseReasons.Remove(Reason) > 0 && PoseReasons.Num() == 0 && PoseSavedAnimClass)
+	{
+		Body->SetAnimInstanceClass(PoseSavedAnimClass);
+	}
+	return GetPoseAnim();
+}
+
+void AFirefighterCharacter::UpdatePoseGait()
+{
+	UVictimAnimInstance* Anim = GetPoseAnim();
+	if (!Anim)
+	{
+		return;
+	}
+	const float Speed = bOnLadder ? 0.0f : static_cast<float>(GetVelocity().Size2D());
+	const int32 Gait = Speed < 12.0f ? 0 : (Speed < 235.0f ? 1 : 2);
+	if (Gait != PoseGait)
+	{
+		static const TCHAR* Clips[] = {
+			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"),
+			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.MF_Unarmed_Walk_Fwd"),
+			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd")
+		};
+		Anim->PlayPose(LoadObject<UAnimSequence>(nullptr, Clips[Gait]), 0.0f, true, 1.0f, PoseGait < 0 ? 0.0f : 0.22f);
+		PoseGait = Gait;
+	}
+	// Adımlar yerde kaymasın: oynatma hızı yürüme hızını izler
+	Anim->SetPoseRate(Gait == 0 ? 1.0f : FMath::Clamp(Speed / (Gait == 1 ? 165.0f : 420.0f), 0.6f, 1.7f));
 }
 
 void AFirefighterCharacter::WakeUpFromBed()
@@ -2148,11 +2206,7 @@ void AFirefighterCharacter::PerformAxeImpact()
 				}
 			}
 
-#if WITH_EDITOR
-			const FString Label = HitActor->GetActorLabel();
-#else
-			const FString Label = HitActor->GetName();
-#endif
+			const FString Label = SceneNames::Get(HitActor);
 			if (Label.Contains(TEXT("Door"), ESearchCase::IgnoreCase) && !Label.Contains(TEXT("Doorway"), ESearchCase::IgnoreCase))
 			{
 				UGameplayStatics::PlaySoundAtLocation(this, UFireAudioHelper::GetDoorBreachSound(), Hit.ImpactPoint, 0.9f * UFireAudioHelper::GetEffectiveVolume());
@@ -2525,9 +2579,9 @@ void AFirefighterCharacter::UpdateCameraView(float DeltaTime)
 	}
 
 	// Kazazede taşırken kamera biraz geri ve sağa açılır: iki gövde de görünür
-	if (!bIsSleepingInBed && (AssistedVictim || bCarryCameraActive))
+	if (!bIsSleepingInBed && (AssistedVictim || bOnLadder || bCarryCameraActive))
 	{
-		const bool bCarry = (AssistedVictim != nullptr);
+		const bool bCarry = (AssistedVictim != nullptr) || bOnLadder;
 		const float ArmGoal = bCarry ? 310.0f : 260.0f;
 		const float SideGoal = bCarry ? 62.0f : 45.0f;
 		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, ArmGoal, DeltaTime, 4.0f);
@@ -2663,8 +2717,8 @@ void AFirefighterCharacter::TriggerRadioReport()
 
 void AFirefighterCharacter::TryEnterFireTruck()
 {
-	// Kazazede taşırken araca binilmez
-	if (!GetWorld() || AssistedVictim || bIsSleepingInBed)
+	// Kazazede, merdiven veya kedi taşırken araca binilmez
+	if (!GetWorld() || AssistedVictim || bIsSleepingInBed || GetPoseAnim())
 	{
 		return;
 	}
@@ -2915,6 +2969,17 @@ void AFirefighterCharacter::UpdatePhysicalFireHose(float DeltaTime)
 		bHoseLastClearValid = true;
 	}
 
+	// Ortada gereksiz kalan düğümleri de çöz; yoksa hortum boyu olduğundan uzun sayılır (her karede bir düğüme bakılır)
+	if (HoseCornerAnchors.Num() > 1)
+	{
+		const int32 Mid = static_cast<int32>(GFrameCounter % (HoseCornerAnchors.Num() - 1));
+		const FVector Before = (Mid > 0) ? HoseCornerAnchors[Mid - 1] : ReelPoint;
+		if (HosePathClear(Before, HoseCornerAnchors[Mid + 1]))
+		{
+			HoseCornerAnchors.RemoveAt(Mid);
+		}
+	}
+
 	// Tüm kontrol noktalarını birleştir: [TruckReelPos, ...HoseCornerAnchors, EndPos]
 	TArray<FVector> ControlNodes;
 	ControlNodes.Reserve(HoseCornerAnchors.Num() + 2);
@@ -3120,11 +3185,7 @@ void AFirefighterCharacter::UpdateLookedAtDoorCheck(float DeltaTime)
 				}
 				else
 				{
-#if WITH_EDITOR
-					const FString Lbl = HitAct->GetActorLabel();
-#else
-					const FString Lbl = HitAct->GetName();
-#endif
+					const FString Lbl = SceneNames::Get(HitAct);
 					if (Lbl.Contains(TEXT("Door"), ESearchCase::IgnoreCase) && !Lbl.Contains(TEXT("Doorway"), ESearchCase::IgnoreCase))
 					{
 						bIsLookingAtClosedDoor = true;
@@ -3163,11 +3224,7 @@ void AFirefighterCharacter::PerformDoorHeatCheck()
 		{
 			AActor* Cand = *It;
 			if (!Cand || Cand->IsHidden()) continue;
-#if WITH_EDITOR
-			const FString Lbl = Cand->GetActorLabel();
-#else
-			const FString Lbl = Cand->GetName();
-#endif
+			const FString Lbl = SceneNames::Get(Cand);
 			if (Lbl.Contains(TEXT("Door"), ESearchCase::IgnoreCase) && !Lbl.Contains(TEXT("Doorway"), ESearchCase::IgnoreCase) &&
 				FVector::Dist(Cand->GetActorLocation(), GetActorLocation()) < 220.0f)
 			{

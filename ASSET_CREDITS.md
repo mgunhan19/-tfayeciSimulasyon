@@ -158,6 +158,8 @@ Bina, dolaplar, ceketler ve garaj donanımı (`Content/FireSimulation/Istasyon/`
 
 Müdahale kıyafeti malzemesi, solunum tüpü, yüz maskesi (`Content/FireSimulation/Karakter/`) ile su ve kıvılcım efektleri (`NS_Su`, `NS_SuSicrama`, `NS_Kivilcim`) proje içinde üretildi. Karakterin gövdesi yukarıdaki Survival Character paketindendir, kaskı Firefighter Helmet paketindendir.
 
+Gaz tüpünün boyası ve etiketi (`Content/FireSimulation/Models/GazTupu/`) proje içinde `Tools/gaz_tupu/gaz_etiketi.py` ile üretildi. Tüpün modeli Factory Pack V1 paketindendir.
+
 ## Ses Kayıtları (freesound.org, 2026-12-24)
 
 Aşağıdaki gerçek kayıtlar kesilip karıştırılarak `Content/FireSimulation/Audio/` içindeki sesler yapıldı (`Tools/sesler/ses_hazirla.py`). Kayıtlar ESC-50 derlemesinden alındı; yalnızca CC0 ve CC BY lisanslı olanlar seçildi. CC BY olanlarda yazar adı belirtilmelidir.
@@ -210,3 +212,10 @@ Aşağıdaki gerçek kayıtlar kesilip karıştırılarak `Content/FireSimulatio
 | BIRDS | Julien Nicolas | CC-BY | Amb_Orman | http://www.freesound.org/people/Julien%20Nicolas/sounds/243459/ |
 | Diesel-drive2.wav | fastson | CC0 | Amb_Fabrika | http://www.freesound.org/people/fastson/sounds/243773/ |
 | Cat meow | philsapphire | CC0 | Cat_Meow | http://www.freesound.org/people/philsapphire/sounds/256452/ |
+
+## Bu proje için üretilenler (26. adım)
+
+| Dosya | Kaynak |
+|---|---|
+| `Models/Merdiven/SM_Merdiven_Alt`, `SM_Merdiven_Ust` | `Tools/merdiven/merdiven_modeli.py` ile üretildi, dış lisans yok |
+| `Audio/Ladder_Step` | Sentezlenmiş ses, dış lisans yok |

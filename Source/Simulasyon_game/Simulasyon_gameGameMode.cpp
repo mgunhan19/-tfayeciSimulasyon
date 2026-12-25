@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Simulasyon_gameGameMode.h"
+#include "SceneNames.h"
 #include "FirefighterCharacter.h"
 #include "FireMissionManager.h"
 #include "FireSimulationHUD.h"
@@ -50,7 +51,7 @@ void ASimulasyon_gameGameMode::BeginPlay()
 			for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 			{
 				AActor* A = *It;
-				const FString Label = A->GetActorLabel();
+				const FString Label = SceneNames::Get(A);
 				const FString Name = A->GetName();
 				if (Label.Contains(TEXT("Gercekci_itfaye"), ESearchCase::IgnoreCase) ||
 					Name.Contains(TEXT("Gercekci_itfaye"), ESearchCase::IgnoreCase) ||
@@ -85,11 +86,7 @@ void ASimulasyon_gameGameMode::BeginPlay()
 		bool bHasDormitory = false;
 		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 		{
-#if WITH_EDITOR
-			const FString Lbl = It->GetActorLabel();
-#else
-			const FString Lbl = It->GetName();
-#endif
+			const FString Lbl = SceneNames::Get(*It);
 			if (Lbl.Contains(TEXT("Station_Bed1"), ESearchCase::IgnoreCase))
 			{
 				bHasDormitory = true;

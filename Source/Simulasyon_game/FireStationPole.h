@@ -107,6 +107,23 @@ private:
 	float CurrentSlideZ = 0.0f;
 	float CurrentSlideSpeed = 110.0f;
 	float SlideElapsed = 0.0f;
+
+	/** Direğe uzanıp tutunma, dönerek kayma, yere basıp direkten ayrılma */
+	enum class ESlidePhase : uint8 { Reach, Slide, Land };
+	ESlidePhase SlidePhase = ESlidePhase::Reach;
+	float PhaseTime = 0.0f;
+	FVector ReachStart = FVector::ZeroVector;
+	FRotator ReachStartRotation = FRotator::ZeroRotator;
+	float SlideStartZ = 0.0f;
+	/** Direğin çevresindeki açı (derece). İniş her zaman 0 derecede, garaja bakan yanda biter */
+	float StartAngle = 180.0f;
+	float SpinDegrees = 360.0f;
+	float CurrentAngle = 180.0f;
+	TSubclassOf<class UAnimInstance> SavedAnimClass;
+
+	class UVictimAnimInstance* GetPoleAnim() const;
+	void PlaceOnPole(float AngleDegrees, float Radius, float Z);
+	void UpdateGrip(float Alpha);
 	float AlarmLightPulse = 0.0f;
 	FRotator SavedControlRotation = FRotator::ZeroRotator;
 };

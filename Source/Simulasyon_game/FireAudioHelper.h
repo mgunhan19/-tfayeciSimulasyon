@@ -175,6 +175,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FireSimulation|Audio")
 	static USoundWave* GetGearBuckleSound();
+	/** Alüminyum merdiven basamağına basan çizme */
+	static USoundWave* GetLadderStepSound();
 
 private:
 	/** WAV dosyasının gerçek fmt/data chunk'larını (örnekleme hızı ve kanal sayısı dahil) okuyarak ses üretir */

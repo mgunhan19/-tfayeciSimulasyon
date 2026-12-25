@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireSceneBuilder.h"
+#include "SceneNames.h"
 #include "FireActor.h"
 #include "CivilianVictim.h"
 #include "SmokeHazardVolume.h"
@@ -80,7 +81,7 @@ void AFireSceneBuilder::BuildFireRescueScene()
 	{
 		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 		{
-			if (It->GetActorLabel().StartsWith(TEXT("Apt_")))
+			if (SceneNames::Get(*It).StartsWith(TEXT("Apt_")))
 			{
 				UE_LOG(LogTemp, Log, TEXT("FireSceneBuilder: Apartment actors already exist in level. Skipping procedural generation."));
 				return;

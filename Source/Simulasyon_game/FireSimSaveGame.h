@@ -29,4 +29,8 @@ public:
 
 	UPROPERTY()
 	float MouseSensitivity = 1.0f;
+
+	/** Eğitim bir kez tamamlandı mı? Tamamlanmadan senaryolar açılmaz */
+	UPROPERTY()
+	bool bTrainingCompleted = false;
 };

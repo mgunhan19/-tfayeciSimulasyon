@@ -370,6 +370,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
 	void ToggleLowCrouch();
 
+	// ----------------- MERDİVEN VE TAŞIMA DURUŞU -----------------
+	/** Merdiven veya kedi gibi bir iş sürerken gövdeyi sade animasyon oynatıcıya geçir; son iş bitince eski haline döner */
+	class UVictimAnimInstance* SetPoseOverride(FName Reason, bool bEnable);
+	/** Duruş oynatıcısı açıksa onu döndürür */
+	class UVictimAnimInstance* GetPoseAnim() const;
+	/** Merdivendeyken yürüyüş animasyonu oynatılmaz ve kamera geri açılır */
+	bool bOnLadder = false;
+
 	/** Kısa telsiz durum raporu / komut yayını */
 	UFUNCTION(BlueprintCallable, Category = "Firefighter|Actions")
 	void TriggerRadioReport();
@@ -484,6 +492,12 @@ private:
 	void BeginSleepInBed(const FVector& BedCenter, const FVector& HeadDirection, float BedLength, float MattressTopZ, float FloorZ, const FVector& PreferredSide, const TArray<AActor*>& BedActors);
 	void UpdateBedAnimation(float DeltaTime);
 
+	TSet<FName> PoseReasons;
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> PoseSavedAnimClass;
+	int32 PoseGait = -1;
+	void UpdatePoseGait();
+
 	UPROPERTY(Transient)
 	TSubclassOf<UAnimInstance> SavedAnimClass;
 
@@ -497,6 +511,9 @@ private:
 	float BedMeshLift = 0.0f;
 	/** Kameranın yatan gövdeye bakması için kaydırma */
 	FVector BedCameraOffset = FVector::ZeroVector;
+	/** Yatakta ilk bakış yönü ve bu yönün kilitli kalacağı süre (menüden gelen fare hareketi kamerayı çevirmesin) */
+	FRotator BedViewRotation = FRotator::ZeroRotator;
+	float BedViewLockTimer = 0.0f;
 	FVector BedStandLocation = FVector::ZeroVector;
 	float KinkWarningCooldown = 0.0f;
 	TWeakObjectPtr<AActor> LookedAtDoorActor;

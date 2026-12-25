@@ -7,6 +7,7 @@
 #include "TelescopicLadderActor.generated.h"
 
 class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class AFirefighterCharacter;
 class ARescueCatActor;
 
@@ -20,11 +21,11 @@ enum class ELadderState : uint8
 };
 
 /**
- * Senaryo B (Ağaçtaki Kediyi Kurtarma — AŞAMA 4):
- * - İtfaiye aracının tavan rafında taşınır (MountedOnTruck)
- * - [K] ile araçtan indirip elde taşınır + canlı hayalet önizleme (Ghost Preview) + stabilite kontrolü (CarriedByPlayer)
- * - [K] ile ağaca sabitlenir (PlacedReady), yanlış konumda kırmızı uyarı gösterir ve tırmanmaya izin vermez
- * - [F] ile tırmanma başlar, [W/S] yukarı/aşağı hareket, [E] kediyi kucağa alma
+ * İki kademeli alüminyum itfaiye merdiveni (her kademe 4 m, basamaklar 30 cm'de bir):
+ * - İtfaiye aracının tavanında durur (MountedOnTruck)
+ * - [K] ile indirilir, sağ omuzda taşınır; kurulacağı yer renkli önizlemeyle gösterilir (CarriedByPlayer)
+ * - [K] ile kurulur: dikilir, üst kademe uzar ve hedefe 70 derece açıyla yaslanır (PlacedReady)
+ * - [F] ile çıkılır, [W/S] basamak basamak yukarı / aşağı, [F] aşağı kadar iner (Climbing)
  */
 UCLASS()
 class SIMULASYON_GAME_API ATelescopicLadderActor : public AActor
@@ -37,29 +38,21 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ladder|Components")
 	TObjectPtr<USceneComponent> LadderPivot;
 
+	/** Alt kademe: lastik ayaklar, makara ve ip */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ladder|Components")
-	TObjectPtr<UStaticMeshComponent> BaseRailLeft;
+	TObjectPtr<UStaticMeshComponent> BaseSection;
 
+	/** Üst kademe: alt kademenin üzerinde kayar */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ladder|Components")
-	TObjectPtr<UStaticMeshComponent> BaseRailRight;
+	TObjectPtr<UStaticMeshComponent> FlySection;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ladder|Components")
-	TObjectPtr<UStaticMeshComponent> ExtensionSection;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ladder|Config", meta = (ClampMin = "20.0", ClampMax = "78.0"))
-	float LadderPitchDegrees = 48.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ladder|Config", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float ExtensionAlpha = 0.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ladder|Config")
-	float MinLengthCm = 240.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ladder|Config")
-	float MaxLengthCm = 1100.0f;
-
+	/** Yaslanacağı nokta. Haritada kedi varsa kullanılmaz: merdiven kedinin yanına kurulur */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ladder|Config")
 	FVector TargetBranchLocation = FVector(190.0f, 0.0f, 458.0f);
+
+	/** Merdivenin baktığı yatay yön. Sıfırsa oyuncunun geldiği yönden kurulur */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ladder|Config")
+	FVector LeanDirection = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ladder|State")
 	ELadderState LadderState = ELadderState::MountedOnTruck;
@@ -67,19 +60,64 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ladder|State")
 	bool bPlacementStable = false;
 
+	/** Tırmanılan yolun oranı: 0 = yerde, 1 = en üst basamakta */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ladder|State")
 	float ClimbAlpha = 0.0f;
 
-	UFUNCTION(BlueprintPure, Category = "Ladder|State")
-	FVector GetLadderTipWorldLocation() const;
+	/** Merdivenin ayağının konacağı yer (elde taşınırken) */
+	FVector GetPlacementSpot() const { return PlannedFoot; }
 
+	/** Bu kişi merdivende ve kediye uzanabilecek yükseklikte mi? */
+	bool IsClimberAtTop(const AFirefighterCharacter* Player) const;
+	bool IsClimber(const AFirefighterCharacter* Player) const { return LadderState == ELadderState::Climbing && ActivePlayer == Player; }
+
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
 private:
+	enum class EClimbPhase : uint8 { Mount, Climb, Dismount };
+
 	UPROPERTY()
 	TObjectPtr<AFirefighterCharacter> ActivePlayer = nullptr;
 
-	void UpdateLadderGeometry();
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GhostBase = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GhostFly = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> GhostMaterial = nullptr;
+
+	void SetPose(const FVector& Base, const FRotator& Rotation, float Extension);
+	bool PlanPlacement(const AFirefighterCharacter* Player);
+	void ShowGhost(bool bShow);
+	void TakeLadder(AFirefighterCharacter* Player);
+	void UpdateCarry();
+	void UpdateRaise(float DeltaTime);
 	void StartClimbing(AFirefighterCharacter* Player);
-	void StopClimbing();
+	void UpdateClimbing(float DeltaTime, float Input);
+	void FinishClimbing();
+	void PlaceClimber(float S, FVector& OutLocation, FRotator& OutRotation) const;
+	void FeedClimbPose(float Alpha);
+
+	/** Kurulum planı */
+	FVector PlannedFoot = FVector::ZeroVector;
+	float PlannedYaw = 0.0f;
+	float PlannedExtension = 0.0f;
+	float PlannedClimb = 0.0f;
+
+	/** Dikme ve uzatma hareketi: 0 = yerde yatık, 1 = kurulu */
+	float RaiseTime = -1.0f;
+	float ExtensionCm = 0.0f;
+
+	EClimbPhase ClimbPhase = EClimbPhase::Mount;
+	float PhaseTime = 0.0f;
+	float ClimbS = 0.0f;
+	float ClimbMax = 0.0f;
+	int32 LastStep = 0;
+	bool bDescend = false;
+	float ViewSide = 1.0f;
+	FVector PhaseStart = FVector::ZeroVector;
+	FRotator PhaseStartRotation = FRotator::ZeroRotator;
 };

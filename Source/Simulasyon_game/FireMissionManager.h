@@ -18,6 +18,7 @@ class AGasValveActor;
 class AEmergencyMedKitActor;
 class ABreachDoorActor;
 class APriorityGuidanceBeacon;
+class ATrainingDirector;
 class UExponentialHeightFogComponent;
 class APostProcessVolume;
 
@@ -47,7 +48,8 @@ enum class EMissionScenario : uint8
 	CatRescue         UMETA(DisplayName = "Senaryo B: Ağaçtaki Kediyi Kurtarma"),
 	ApartmentFire     UMETA(DisplayName = "Senaryo C: Apartman Dairesi Yangını"),
 	TrafficAccident   UMETA(DisplayName = "Senaryo D: Trafik Kazası & Araç Yangını"),
-	ChemicalFactory   UMETA(DisplayName = "Senaryo E: Fabrika Kimyasal Yangını")
+	ChemicalFactory   UMETA(DisplayName = "Senaryo E: Fabrika Kimyasal Yangını"),
+	Training          UMETA(DisplayName = "Eğitim")
 };
 
 /**
@@ -124,6 +126,13 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Guidance")
 	APriorityGuidanceBeacon* GuidanceBeacon = nullptr;
+
+	/** Eğitim haritasında adımları yöneten aktör; diğer haritalarda boştur */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Training")
+	ATrainingDirector* TrainingDirector = nullptr;
+
+	/** Eğitim bitince senaryoların kilidini açar ve sonuç ekranını gösterir */
+	void CompleteTraining();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mission|Stats")
 	EMissionStatus MissionStatus = EMissionStatus::InProgress;
@@ -485,6 +494,9 @@ public:
 	FString GetDifficultyDisplayName() const;
 
 	void CheckMissionSuccess();
+
+	/** Başarı durumuna geç, dünyayı durdur ve sonuç ekranı için fareyi aç */
+	void EnterVictoryState();
 
 private:
 	void DisplayHUD(float DeltaTime);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireTruckVehicle.h"
+#include "SceneNames.h"
 #include "FirefighterCharacter.h"
 #include "FireExtinguisher.h"
 #include "FireAudioHelper.h"
@@ -191,7 +192,7 @@ void AFireTruckVehicle::BeginPlay()
 			AActor* A = *It;
 			if (A == this) continue;
 
-			const FString Label = A->GetActorLabel();
+			const FString Label = SceneNames::Get(A);
 			const FString Name = A->GetName();
 			if (Label.Contains(TEXT("Gercekci_itfaye"), ESearchCase::IgnoreCase) ||
 				Name.Contains(TEXT("Gercekci_itfaye"), ESearchCase::IgnoreCase) ||
@@ -1108,11 +1109,7 @@ bool AFireTruckVehicle::ToggleHydrantSupplyConnection()
 	{
 		AActor* Cand = *It;
 		if (!Cand || Cand == this || Cand->IsHidden()) continue;
-#if WITH_EDITOR
-		const FString Lbl = Cand->GetActorLabel();
-#else
-		const FString Lbl = Cand->GetName();
-#endif
+		const FString Lbl = SceneNames::Get(Cand);
 		if (Lbl.Contains(TEXT("Hydrant"), ESearchCase::IgnoreCase) || Lbl.Contains(TEXT("Hidrant"), ESearchCase::IgnoreCase))
 		{
 			const float D = FVector::Dist2D(GetActorLocation(), Cand->GetActorLocation());

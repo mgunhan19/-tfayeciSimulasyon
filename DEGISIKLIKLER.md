@@ -2,6 +2,101 @@
 
 En yeni kayıt en üstte durur. Her kayıt neyin, nerede ve neden değiştiğini yazar.
 
+## 2026-12-25 (26): Direk, eğitim modu, ana menü, merdiven ve kedi
+
+**Direk:** Karakter direğe uzanır, iki eliyle tutunur, bacaklarını dolar ve en az üçte iki tur dönerek iner. Kamera karakterle dönmez.
+
+**Eski ana menü:** Yeni menü yüklenene kadar kodun çizdiği eski menü ekranda kalıyordu. Eski çizim silindi; yükleme sırasında siyah perde görünür.
+
+**Eğitim:** Yeni oyuncu önce eğitimi oynar. Beş senaryo eğitim bitince açılır ve açık kalır. Eğitmen karakteri yürür, gösterir ve yanında bekler; yerdeki oklar ve ışık sütunu hedefi gösterir. 19 adım: uyanma, yürüme, giyinme, direk, araç, sürüş, inme, hortum, su, köpük, hortumu bırakma, elektrik, termal kamera, kapı, kazazede, ambulans, merdiveni alma, kurma, tırmanma.
+
+**Merdiven ve kedi:** Küplerden yapılmış merdivenin yerine iki kademeli gerçekçi itfaiye merdiveni geldi. El ve ayaklar basamaklara tek tek basar. Kedi sağ kolla uzanıp alınır, göğüste taşınır, çömelerek yere bırakılır.
+
+| Nerede | Ne değişti |
+|---|---|
+| `FireStationPole.*`, `VictimAnimInstance.*` | Direğe tutunma, dönme ve inme duruşu |
+| `FireSimulationHUD*.cpp` | Eski menü çizimi silindi. Eğitim kartı ve eğitim sonu ekranı eklendi |
+| `TrainingDirector.*` | Yeni: eğitim adımları ve eğitmen karakteri |
+| `FireMissionManager.*` | Eğitim senaryosu. Eğitimde alarm, süre sonu ve başarısızlık yoktur |
+| `FireSimGameInstance.*`, `FireSimSaveGame.h` | Eğitimin bittiği kaydedilir (`bTrainingCompleted`) |
+| `Levels/Lvl_Egitim` | Yeni harita: istasyon, kısa yol, gündüz ışıklı beton saha, eğitim binası |
+| `WBP_AnaMenu` | İhbarlar listesinin başına "Eğitim" düğmesi eklendi |
+| `Tools/merdiven/`, `Models/Merdiven/` | Yeni: `SM_Merdiven_Alt`, `SM_Merdiven_Ust`, `M_MerdivenOnizleme`. Model bu proje için yapıldı |
+| `Scenarios/TelescopicLadderActor.*` | Yeniden yazıldı: omuzda taşıma, yarı saydam önizleme, dikilme ve uzama, basamak basamak çıkış |
+| `Scenarios/RescueCatActor.*` | Kedi yalnızca merdivenin tepesinden alınır. Uzanma, göğse çekme ve bırakma hareketleri |
+| `FirefighterCharacter.*` | Merdiven ve kedi taşırken yürüyüş duruşu. Bu sırada araca binilmez, hortum alınmaz |
+| `Lvl_CatRescue` | Ağacı aydınlatan `Olay_Projektor`. Merdiven ağacın dalsız tarafına kurulur |
+| `Content/FireSimulation/Audio/Ladder_Step` | Yeni: basamak sesi (bu proje için üretildi) |
+
+Durum: Derlendi. Eğitimin 19 adımı ve bitiş ekranı oyunda denendi, bitince senaryolar açıldı ve kayıt tuttu. Adımlar arasındaki uzun yollar yürünerek değil, karakter taşınarak geçildi. Kedi görevi baştan sona denendi: merdiven, tırmanma, kediyi alma, inme, teslim, görev sonu. Orman senaryosu menüden normal açılıyor.
+
+Son derlemede eklenen üç küçük düzeltme oyunda görülmedi: kediyi alırken yana dönen kamera, merdiveni aracın önünden de alabilme, tırmanırken işaret okunun gizlenmesi.
+
+Paket listesine 7 içerik eklendi (`DA_PaketIcerigi`: 210). `WBP_AnaMenu` listede değildir; ana menü haritası onu kendisi kullanır. `PAKET_KOD_KONTROL.bat` yeni kodla henüz çalıştırılmadı.
+
+## 2026-12-25 (25): Paketleme öncesi hazırlık
+
+`.exe` henüz üretilmedi. Bu adım, paketlenen oyunun editördekiyle aynı çalışması için gereken düzenlemedir.
+
+**Neden gerekti:** Kod yatağı, kapıyı, aracı ve yanıcı eşyaları editördeki isimlerinden buluyordu; bu isimler `.exe` içinde yoktur. Kodun yol yazarak yüklediği içerikler ve PNG resimler de pakete kendiliğinden girmez.
+
+| Nerede | Ne değişti |
+|---|---|
+| `SceneNames.*` | Yeni: nesnenin adını tek yerden verir. Pakette `Ad:<isim>` etiketini, etiket yoksa nesnenin kendi adını okur |
+| Sekiz `.cpp` dosyası | 19 yerdeki `GetActorLabel` çağrısı `SceneNames::Get` oldu |
+| Beş senaryo haritası | Kodun aradığı nesnelere `Ad:` etiketi yazıldı: apartman 160, trafik 20, kedi 8, orman 7, fabrika 7 |
+| `PackageContentList.h`, `Data/DA_PaketIcerigi` | Yeni: kodun yolundan yüklediği 203 içeriğin listesi. Pakete girmelerini sağlar |
+| `Content/FireSimulation/UI/`, `FireSimulationHUD.cpp` | Sekiz arayüz resmi içerik olarak alındı; kod önce bunları yükler |
+| `M_FireHose_Canvas` | Nanite kullanımı açıldı; kapalıyken hortum pakette gri görünürdü |
+| `Config/DefaultGame.ini` | Oyun adı, altı harita ve paket ayarları. `Levels/Yedek` pakete girmez |
+| `Simulasyon_game.uproject` | Python ve MCP eklentileri yalnızca editörde yüklenir |
+| `PAKET_KOD_KONTROL.bat` | Yeni: oyunun `.exe` kodunu paketlemeden derleyip hataları gösterir |
+| `Tools/paket/paket_listesi.json` | İçerik listesinin kaynağı |
+
+**Uyulacak kurallar:**
+
+- Koda yeni bir `/Game/...` yolu yazılırsa o içerik `DA_PaketIcerigi` listesine eklenir.
+- Kodun ismiyle aradığı yeni bir nesneye `Ad:<isim>` etiketi yazılır.
+- Konsola `itf.PaketGibi 1` yazılınca editör isimleri paketteki gibi okur. Değer harita açılmadan önce verilir, `0` normale döndürür.
+
+Durum: Editör ve oyun kodu hatasız derlendi. Beş harita `itf.PaketGibi 1` ile açıldı ve normal modla karşılaştırıldı: karakterin ve aracın yeri aynı. Apartmanda kamyon bağlandı, kilitli kapı kuruldu, 70 yanıcı eşya bulundu; iki modda da sonuç aynı. Etiket taramasında eksik çıkmadı.
+
+Denenmedi: `.exe` üretilmediği için gerçek pakette görüntü, ses ve performans bilinmiyor. Paket modunda görevler baştan sona oynanmadı, yalnızca başlangıçları kontrol edildi.
+
+## 2026-12-25 (24): Apartman başlangıcı ve ormanda ulaşılamayan ateşler
+
+**Apartman:** Menüden açılınca görev istasyonda değil, evin içinde ve karaktersiz başlıyordu. Bu haritada oyuncu başlangıç noktası yoktu; oyun karakteri haritanın ortasında, evin dolu olduğu yerde oluşturamıyordu.
+
+**Orman:** Kıvılcımlar yangını kayalığın arkasına ve içine sıçratıyordu (x = 2113, 2429, 3197). Oyuncu oraya ulaşamıyordu. 22. adımda arkaya taşınan bir çadır da kayalıktaki aralığın önündeydi.
+
+| Nerede | Ne değişti |
+|---|---|
+| `Lvl_ApartmentFire` | `PlayerStart_Istasyon` eklendi (-26600, -6260, 490) |
+| `FirefighterCharacter.*` | Doğum noktası dolu olsa da karakter oluşur. Yatakta ilk iki saniye kamera sabit; menüden gelen fare hareketi kamerayı çevirmez |
+| `FirefighterCharacter.cpp` | Hortumun gereksiz köşe noktaları çözülüyor. Önceden hortum boyu gerçekte olduğundan yaklaşık %20 uzun sayılıyordu |
+| `Scenarios/WildfireWindController.*` | Yangın, ilk ateşlerin çevresinden en fazla 5,2 metre uzağa yayılır (`FireAreaMarginCm`). Kaya, çadır ve bina içinde ateş başlamaz |
+| `Lvl_ForestWildfire` | İki çadır yangın alanının yanına taşındı: (760, 1310) ve (1180, 1290) |
+| `Config/DefaultEngine.ini` | Doku belleği 3000 MB yerine 2000 MB; 6 GB ekran kartında "Video memory exhausted" uyarısı çıkıyordu |
+
+Durum: Derlendi. Apartman ana menüden başlatıldı: yatak, kamera ve uyanma doğru. Ormanda 2,5 dakika sonra 18 ateşin hepsi kayalığın önündeydi (en uzağı x = 1368); hortumla bu ateşin ötesine kadar yüründü.
+
+Paketleme öncesi yapılacak iş (isimlerin etikete geçmesi) 25. adımda tamamlandı.
+
+## 2026-12-24 (23): Gaz tüpü dokusu ve kapalı eldiven
+
+| Nerede | Ne değişti |
+|---|---|
+| `Content/FireSimulation/Models/GazTupu/` | Yeni: `T_GazTupu` ve `M_GazTupu`. Sarı omuz, kırmızı gövde, "YANICI GAZ" etiketi, dipte kir ve boya çizikleri |
+| `SM_gas_bottle`, `SM_gas_bottle_packfbx` (Factory Pack V1) | Eksik `T_G_a_s` dokusunu isteyen malzeme yerine `M_GazTupu` bağlandı. Fabrikadaki dört palet ve ana menüdeki üç tüp birlikte değişti |
+| `Content/FireSimulation/Karakter/M_Itfaiyeci_Ten` | Yeni: parmaklar siyah deri görünüyor ve biraz kalın; yüz aynı kaldı |
+| `Content/FireSimulation/Karakter/M_Itfaiyeci_Eldiven` | Yeni: eldivenin ten gibi duran kahverengi şeridi koyulaştı |
+| `Tools/gaz_tupu/` | Dokuyu üreten betik ve resim |
+| `.gitignore` | Fab malzemesinden türeyen iki karakter malzemesi depoya gitmez |
+
+Durum: Tüpler fabrikada ve ana menüde, eldiven editörde yakından ve oyunda yatak sahnesinde kontrol edildi. Eksik dokuyu isteyen eski malzemeyi artık hiçbir model kullanmıyor. C++ değişmedi, derleme gerekmez.
+
+Bilinen: İtfaiyeci yatakta da eldivenle yatıyor.
+
 ## 2026-12-24 (22): Gerçek itfaiyeci karakteri, gerçek alev ve su, yeni sesler, hortum sınırı
 
 **Hortum hatası:** Hortum 50 metreye ulaşınca kod karakteri her karede geri ışınlıyordu. Ormanda arkadaki ateşlerde dönememe ve kamera sallanması bundandı. Sınır 80 metreye çıktı. Sınıra gelince yalnızca daha uzağa gitmek engellenir; dönmek, yana ve geri yürümek serbesttir.
@@ -141,7 +236,7 @@ Durum: Derlendi. Oyunda denenenler:
 
 Denenmeyenler: kaza aracından çıkarıp sedyeye taşıma, balta savurma, yangının varıştan önce sıçramaması.
 
-Bilinen sorun: Fabrika paketindeki `T_G_a_s` dokusu eksik. Temizlik betiği bu dosyaya dokunmaz.
+Bilinen sorun: Fabrika paketindeki `T_G_a_s` dokusu eksik. Temizlik betiği bu dosyaya dokunmaz. (23. adımda çözüldü.)
 
 ## 2026-12-24 (18): Yatakta uyuma, yataktan kalkma ve gerçek ambulans
 

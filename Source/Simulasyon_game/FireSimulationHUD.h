@@ -30,37 +30,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void ToggleMissionPanel() { bIsMissionPanelExpanded = !bIsMissionPanelExpanded; }
 
-	/** Vitrin videosu kaydı için menü sekmesini ve seçili senaryoyu programatik ayarlar */
-	void SetShowcaseMenuState(int32 TabIndex, int32 ScenarioIndex)
-	{
-		ActiveMenuTab = static_cast<EMainMenuTab>(FMath::Clamp(TabIndex, 0, 2));
-		MenuSelectedIndex = FMath::Max(0, ScenarioIndex);
-	}
-
 private:
-	enum class EMainMenuTab : uint8
-	{
-		Home,
-		ScenarioSelect,
-		Settings
-	};
-
-	void DrawScenarioSelectionMenu(AFireMissionManager* MissionManager);
+	/** Ana menü arayüzü yüklenene kadar siyah perde; arayüz açılmazsa kendisi açar */
+	void DrawMenuCurtain();
 	void DrawIntroCinematicOverlay(AFireMissionManager* MissionManager);
 
-	EMainMenuTab ActiveMenuTab = EMainMenuTab::Home;
-	int32 MenuSelectedIndex = 0;
-	EMissionDifficulty MenuSelectedDifficulty = EMissionDifficulty::Normal;
-	float MenuFadeAlpha = 0.0f;
-	bool bLaunchingScenario = false;
-	float LaunchFadeTimer = 0.0f;
-	FString LoadingTipText;
-	UPROPERTY()
-	TObjectPtr<class UScenarioDataAsset> PendingLaunchScenario = nullptr;
+	bool bMenuRequested = false;
+	float MenuWaitSeconds = 0.0f;
 
 	// Oyun içi ekran (FireSimulationHUD_InGame.cpp)
 	void DrawGameplayHUD(AFireMissionManager* Manager, class AFireTruckVehicle* Truck);
 	void DrawTaskCard(AFireMissionManager* Manager);
+	/** Eğitim kartı: adım sayısı, yapılacak iş ve eğitmenin açıklaması */
+	void DrawTrainingCard(AFireMissionManager* Manager, class AFirefighterCharacter* Firefighter);
 	void DrawTopMessages(AFireMissionManager* Manager, class AFirefighterCharacter* Firefighter);
 	void DrawObjectiveMarker(AFireMissionManager* Manager);
 	void DrawWindIndicator();
@@ -92,14 +74,6 @@ private:
 	void DrawUITexture(class UTexture2D* Tex, float X, float Y, float W, float H, const FLinearColor& Tint = FLinearColor::White);
 
 	bool bUITexturesInitialized = false;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexKioskFrame = nullptr;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexAlertBanner = nullptr;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexBtnNavy = nullptr;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexBtnFire = nullptr;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexBtnGreen = nullptr;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexBtnRed = nullptr;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexSurvivalCard = nullptr;
-	UPROPERTY() TObjectPtr<class UTexture2D> TexMedicalCard = nullptr;
 	UPROPERTY() TObjectPtr<class UTexture2D> TexSCBAVisor = nullptr;
 	UPROPERTY() TObjectPtr<class UTexture2D> TexVisorCondensation = nullptr;
 	UPROPERTY() TObjectPtr<class UFont> HintFont = nullptr;

@@ -143,14 +143,6 @@ void AShowcaseVideoRecorder::RunShowcaseChoreography(float Elapsed)
 	// 1. ANA MENÜ: 4.5 sn 112 Komuta Kiosku -> Senaryo Seçim Ekranı
 	if (ShowcaseMode.Equals(TEXT("Menu"), ESearchCase::IgnoreCase))
 	{
-		if (PC)
-		{
-			if (AFireSimulationHUD* HUD = Cast<AFireSimulationHUD>(PC->GetHUD()))
-			{
-				if (Elapsed < 4.5f) HUD->SetShowcaseMenuState(0, 0);
-				else HUD->SetShowcaseMenuState(1, FMath::Clamp(FMath::FloorToInt((Elapsed - 4.5f) / 1.3f), 0, 4));
-			}
-		}
 		return;
 	}
 

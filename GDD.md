@@ -14,6 +14,7 @@ Senaryo, tuş ve sınıf bilgileri `SCENARIOS_GUIDE.md` dosyasından ve `Source`
 
 ## 2. Oyun akışı
 
+0. Yeni oyuncu önce eğitimi oynar. Eğitim bitmeden senaryolar açılmaz.
 1. Senaryo yaklaşık 10 saniyelik sinematikle açılır. Sinematik bitince oyun otomatik başlar.
 2. Merkezden ihbar gelir. İhbar biçimi her senaryoda aynıdır.
 3. Oyuncu itfaiye aracını senaryoya özel güzergâhta sürerek olay yerine gider.
@@ -40,8 +41,10 @@ Senaryo, tuş ve sınıf bilgileri `SCENARIOS_GUIDE.md` dosyasından ve `Source`
 - Yanık izi yangınla büyür ve yangın sönünce kalır.
 - Öncelik sırası vardır: önce doğalgaz ve elektrik kapatılır.
 - Oyuncu ne yapacağını bilmiyorsa ipucu ve yönlendirme sistemi yardım eder (örneğin elektriğin nereden kapatılacağı).
-- Merdiven araç üzerinde durur. Oyuncu merdiveni kendisi yerleştirir ve ona tırmanabilir.
-- İtfaiyeci istasyondaki direkten yavaşça aşağı kayar.
+- Merdiven araç üzerinde durur. Oyuncu onu omzunda taşır, önizlemenin gösterdiği yere kurar ve tırmanır. Merdiven hep 70 derece açıyla yaslanır.
+- Merdivende eller ve ayaklar 30 cm aralıklı basamaklara basar. Kedi taşınırken bir el merdivende kalır.
+- Kedi yalnızca merdivenin tepesinden alınır.
+- İtfaiyeci istasyondaki direğe iki eliyle tutunur ve dönerek iner. `S` hızlandırır, `W` yavaşlatır.
 - Zorluk seçimi yoktur. Bütün görevler Normal zorlukta açılır.
 - Puanlar, süreler ve ayarlar oyun kapanınca silinmez.
 
@@ -71,12 +74,26 @@ Senaryo, tuş ve sınıf bilgileri `SCENARIOS_GUIDE.md` dosyasından ve `Source`
 - Oyuncu gerçek bir insandır. İstasyonda lacivert kıyafetle uyanır. Dolaptan reflektörlü müdahale kıyafetini, solunum tüpünü, maskeyi ve kaskı sırayla giyer.
 - Hortum en çok 80 metre uzar. Sınırda oyuncu yalnızca daha uzağa gidemez; dönebilir ve su sıkabilir.
 
+### Paket kuralı
+
+- Kodun yolundan yüklediği her içerik `DA_PaketIcerigi` listesinde bulunur.
+- Kodun ismiyle aradığı her sahne nesnesi `Ad:<isim>` etiketi taşır.
+- Harita ya da kod değişince başlangıç `itf.PaketGibi 1` ile de denenir.
+
+### Eğitim kuralı
+
+- Eğitim 19 adımdır. Her adımda tek iş ve tek tuş anlatılır.
+- Eğitmen karakteri sıradaki yere yürür ve hedefi gösterir. Oklar ve ışık sütunu aynı hedefe bakar.
+- Eğitimde oyuncu ölmez, süre dolmaz, alarm çalmaz.
+- Eğitim bitince beş senaryo açılır. Eğitim menüden yeniden oynanabilir.
+
 ## 4. Senaryolar
 
 Haritalar: `Content/FireSimulation/Levels/`
 
 | Senaryo | Harita | Ana mekanik |
 |---|---|---|
+| Eğitim | `Lvl_Egitim` | Giyinme, direk, sürüş, su ve köpük, elektrik, termal kamera, kapı, kazazede, merdiven |
 | A: Orman yangını | `Lvl_ForestWildfire` | Rüzgârla hızlı yayılan yangın, kampçı kurtarma, hayvanlar |
 | B: Kedi kurtarma | `Lvl_CatRescue` | Yangın yok. Merdiveni kur, tırman, kediyi indir |
 | C: Apartman yangını | `Lvl_ApartmentFire` | Alarm, direk, sürüş, elektrik, gaz, 2 sivil |
@@ -91,6 +108,7 @@ Orman senaryosunda hayvanlar yangından uzağa yönlendirilir. Yanan hayvan yang
 Ana menü bir itfaiye garajıdır. Ortada kırmızı itfaiye aracı durur, arkada yangın görünür.
 
 - Düğmeler: İhbarlar, Sicil, Ayarlar, Çıkış, Göreve Başla.
+- Menü, eğitim bitene kadar "Eğitim" seçili açılır. Senaryolar listede soluk görünür.
 - Her panel açılınca kamera aracın başka bir açısına kayar. Aynı düğme paneli kapatır.
 - Kamera fareyi hafifçe izler.
 - Göreve Başla: siren çalar, tepe lambaları yanar, kamera aracın önüne gelir, ekran kararır ve görev açılır.
@@ -125,8 +143,8 @@ Başarı ve başarısızlık aynı düzeni kullanır. Solda sonuçlar, sağda pu
 | E (kapıda basılı) | Kapıyı tekmele |
 | 1 / 2 | Hortum / balta |
 | Q veya B | Su, köpük, kuru toz değiştir |
-| K | Merdiveni araçtan indir, sabitle |
-| F | Merdivene tırman/in, fener, direkten kayma |
+| K | Merdiveni araçtan indir, kur, geri al |
+| F | Merdivene çık, yere kadar in, fener, direkten kayma |
 | 3 veya N | Termal kamera |
 | Ctrl | Eğil |
 | C / H | Araç kamerası / siren |
@@ -146,6 +164,7 @@ Başarı ve başarısızlık aynı düzeni kullanır. Solda sonuçlar, sağda pu
 | Araç | `FireTruckVehicle` |
 | Yangın ve yayılma | `FireActor`, `FlammableComponent`, `WildfireWindController` |
 | Görev ve öncelik | `FireMissionManager`, `MissionPriorityDataAsset`, `PriorityGuidanceBeacon` |
+| Eğitim | `TrainingDirector` |
 | Kayıt | `FireSimGameInstance`, `FireSimSaveGame` |
 | Senaryo | `FireScenarioManager`, `ScenarioDataAsset`, `ScenarioIntroDirector` |
 | Kurtarma | `CivilianVictim`, `VictimAnimInstance`, `RescueCatActor`, `TelescopicLadderActor`, `TrappedVehicleActor`, `AmbulanceActor` |
@@ -156,7 +175,7 @@ Başarı ve başarısızlık aynı düzeni kullanır. Solda sonuçlar, sağda pu
 ## 8. Kontrol edilecekler
 
 - [ ] Orman senaryosunda itfaiye aracı görünüyor mu?
-- [ ] Kedi senaryosunda kedi görünüyor mu, merdivene çıkılabiliyor mu?
+- [x] Kedi senaryosu: merdiven kuruldu, kedi alındı ve sahibine bırakıldı (2026-12-25).
 - [ ] Apartmanda bütün karakterler görünüyor mu?
 - [x] İlk yardım çantası oyundan kaldırılmış: `FireMissionManager` görev başlarken sahnedeki çantaları siliyor. Ölü kod ve `SCENARIOS_GUIDE.md` içindeki eski ifade duruyor.
 - [x] Yangın tüpü görünümü tamamen kaldırılacak. `FireExtinguisher` sınıfı silinmez, çünkü hortumun su ve köpük mantığını taşır. Tüpü görünür yapan satır 2026-12-22 tarihinde düzeltildi. Kullanıcı onayladı.

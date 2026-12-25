@@ -5,11 +5,14 @@
 #include "FireMissionManager.h"
 #include "FireAudioHelper.h"
 #include "FireHintSubsystem.h"
+#include "TelescopicLadderActor.h"
+#include "VictimAnimInstance.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequence.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -223,36 +226,31 @@ void ARescueCatActor::Tick(float DeltaTime)
 			}
 		}
 
-		const float Dist = FVector::Dist(Player->GetActorLocation(), GetActorLocation());
-		if (Dist < 320.0f)
+		// Kediye yalnızca merdivenin tepesinden uzanılır
+		for (TActorIterator<ATelescopicLadderActor> LadderIt(GetWorld()); LadderIt; ++LadderIt)
 		{
-			if (GEngine)
+			if (LadderIt->IsClimberAtTop(Player))
 			{
-				UFireHintSubsystem::Show(this, 162, 0.15f, FColor::Yellow, TEXT("🐱 [KORKMUŞ KEDİ] [E] Sakinleştir ve Kucağına Al!"));
+				UFireHintSubsystem::Show(this, 161, 0.15f, FColor::Yellow, TEXT("[E] Kediyi al   [S] Aşağı"));
+				if (PC->WasInputKeyJustPressed(EKeys::E))
+				{
+					CatState = ECatRescueState::CarriedByFirefighter;
+					Carrier = Player;
+					PickTime = 0.0f;
+					DropTime = -1.0f;
+					LeftArm = 0.0f;
+					SetActorLocation(BranchBaseLoc);
+					PickedFrom = BranchBaseLoc;
+					PickedRotation = GetActorQuat();
+					Player->SetPoseOverride(TEXT("Kedi"), true);
+				}
 			}
-			if (PC->WasInputKeyJustPressed(EKeys::E))
-			{
-				CatState = ECatRescueState::CarriedByFirefighter;
-				Carrier = Player;
-			}
+			break;
 		}
 	}
 	else if (CatState == ECatRescueState::CarriedByFirefighter && Carrier)
 	{
-		const FVector HoldLoc = Carrier->GetActorLocation() + Carrier->GetActorForwardVector() * 52.0f + FVector(0.0f, 0.0f, 20.0f);
-		SetActorLocationAndRotation(HoldLoc, Carrier->GetActorRotation());
-
-		const float DistOwner = FVector::Dist2D(Carrier->GetActorLocation(), OwnerDeliveryLocation);
-		if (DistOwner < 260.0f)
-		{
-			CatState = ECatRescueState::DeliveredToOwner;
-			SetActorLocation(OwnerDeliveryLocation + FVector(0.0f, 0.0f, 30.0f));
-			for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
-			{
-				It->NotifyCatRescued();
-				break;
-			}
-		}
+		UpdateCarried(DeltaTime);
 	}
 
 	UpdateCatAnimation(DeltaTime, 0.0f);
@@ -302,6 +300,103 @@ void ARescueCatActor::UpdateCatAnimation(float DeltaTime, float MoveSpeed)
 		if (HeadMesh)
 		{
 			HeadMesh->SetRelativeRotation(FRotator(0.0f, FMath::Sin(WalkAnimPhase * 0.5f) * 14.0f, 0.0f));
+		}
+	}
+}
+
+void ARescueCatActor::UpdateCarried(float DeltaTime)
+{
+	UVictimAnimInstance* Anim = Carrier->GetPoseAnim();
+	USkeletalMeshComponent* Body = Carrier->GetMesh();
+	if (!Anim || !Body)
+	{
+		return;
+	}
+	const float Step = FMath::Min(DeltaTime, 0.05f);
+	const FTransform Frame = Body->GetComponentTransform();
+	FCarryPoseInputs& Pose = Anim->Carry;
+
+	// Göğüste: sağ ön kolun üzerinde yan yatar, başı taşıyanın sol omzuna bakar
+	const FVector CradleLocal(-6.0f, 30.0f, 111.0f);
+	const FQuat CradleTurn = Frame.GetRotation() * FRotator(8.0f, 12.0f, 0.0f).Quaternion();
+	const FVector CradleSpot = Frame.TransformPosition(CradleLocal);
+
+	if (PickTime < PickSeconds)
+	{
+		// 1. Sağ el kediye uzanır, 2. kediyi kavrayıp göğse çeker
+		const float Before = PickTime;
+		PickTime += Step;
+		const float Reach = FMath::SmoothStep(0.0f, 1.0f, PickTime / ReachSeconds);
+		const float Pull = FMath::SmoothStep(0.0f, 1.0f, (PickTime - ReachSeconds - 0.15f) / (PickSeconds - ReachSeconds - 0.15f));
+		const FVector Spot = FMath::Lerp(PickedFrom, CradleSpot, Pull) + FVector(0.0f, 0.0f, 11.0f * FMath::Sin(Pull * PI));
+		SetActorLocationAndRotation(Spot, FQuat::Slerp(PickedRotation, CradleTurn, Pull));
+		Pose.ReachAlpha = Reach * (1.0f - Pull);
+		Pose.ReachPoint = Frame.InverseTransformPosition(Spot + FVector(0.0f, 0.0f, 9.0f));
+		Pose.CradleRight = Pull;
+		if (Before < ReachSeconds && PickTime >= ReachSeconds)
+		{
+			USoundWave* Snd = CatMeowSound ? CatMeowSound.Get() : UFireAudioHelper::GetCatMeowSound();
+			UGameplayStatics::PlaySoundAtLocation(this, Snd, GetActorLocation(), 0.55f * UFireAudioHelper::GetEffectiveVolume(), 1.08f);
+		}
+		return;
+	}
+
+	Pose.ReachAlpha = 0.0f;
+	const bool bGrounded = !Carrier->bOnLadder;
+
+	if (DropTime < 0.0f)
+	{
+		// Yerdeyken sol el de kediyi sarar; merdivende sol el rayı tutar
+		LeftArm = FMath::FInterpTo(LeftArm, bGrounded ? 1.0f : 0.0f, Step, 5.0f);
+		Pose.CradleRight = 1.0f;
+		Pose.CradleLeft = LeftArm;
+		SetActorLocationAndRotation(CradleSpot, CradleTurn);
+
+		if (bGrounded && FVector::Dist2D(Carrier->GetActorLocation(), OwnerDeliveryLocation) < 200.0f)
+		{
+			DropTime = 0.0f;
+			if (UCharacterMovementComponent* Move = Carrier->GetCharacterMovement())
+			{
+				Move->StopMovementImmediately();
+				Move->DisableMovement();
+			}
+			DropSpot = Frame.TransformPosition(FVector(0.0f, 62.0f, 1.0f));
+		}
+		return;
+	}
+
+	// Çömelir, kediyi yere bırakır ve doğrulur
+	const float Before = DropTime;
+	DropTime += Step;
+	const float Down = FMath::SmoothStep(0.0f, 0.85f, DropTime);
+	const float Up = FMath::SmoothStep(1.25f, DropSeconds, DropTime);
+	const float Release = FMath::SmoothStep(1.0f, 1.5f, DropTime);
+	Pose.Crouch = Down * (1.0f - Up);
+	Pose.CradleRight = 1.0f - Release;
+	Pose.CradleLeft = 1.0f - Release;
+	if (DropTime < 1.1f)
+	{
+		SetActorLocationAndRotation(FMath::Lerp(CradleSpot, DropSpot, Down), FQuat::Slerp(CradleTurn, FRotator(0.0f, CradleTurn.Rotator().Yaw, 0.0f).Quaternion(), Down));
+	}
+	else if (Before < 1.1f)
+	{
+		USoundWave* Snd = CatMeowSound ? CatMeowSound.Get() : UFireAudioHelper::GetCatMeowSound();
+		UGameplayStatics::PlaySoundAtLocation(this, Snd, GetActorLocation(), 0.6f * UFireAudioHelper::GetEffectiveVolume(), 1.0f);
+	}
+	if (DropTime >= DropSeconds)
+	{
+		Pose = FCarryPoseInputs();
+		Carrier->SetPoseOverride(TEXT("Kedi"), false);
+		if (UCharacterMovementComponent* Move = Carrier->GetCharacterMovement())
+		{
+			Move->SetMovementMode(MOVE_Walking);
+		}
+		Carrier = nullptr;
+		CatState = ECatRescueState::DeliveredToOwner;
+		for (TActorIterator<AFireMissionManager> It(GetWorld()); It; ++It)
+		{
+			It->NotifyCatRescued();
+			break;
 		}
 	}
 }

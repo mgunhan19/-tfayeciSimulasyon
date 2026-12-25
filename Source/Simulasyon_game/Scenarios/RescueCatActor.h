@@ -90,10 +90,26 @@ public:
 	ECatRescueState CatState = ECatRescueState::ScaredOnBranch;
 
 	virtual void OnConstruction(const FTransform& Transform) override;
+	/** Dal üzerinden alınıp göğse çekilene kadar geçen hareket sürüyor mu? */
+	bool IsBeingPicked() const { return CatState == ECatRescueState::CarriedByFirefighter && PickTime < PickSeconds; }
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
 private:
+	static constexpr float ReachSeconds = 0.75f;
+	static constexpr float PickSeconds = 1.95f;
+	static constexpr float DropSeconds = 2.1f;
+
+	/** Alma ve yere bırakma hareketlerinin süresi (DropTime < 0: bırakma başlamadı) */
+	float PickTime = 0.0f;
+	float DropTime = -1.0f;
+	float LeftArm = 0.0f;
+	FVector PickedFrom = FVector::ZeroVector;
+	FQuat PickedRotation = FQuat::Identity;
+	FVector DropSpot = FVector::ZeroVector;
+	void UpdateCarried(float DeltaTime);
+
 	UPROPERTY()
 	TObjectPtr<AFirefighterCharacter> Carrier = nullptr;
 

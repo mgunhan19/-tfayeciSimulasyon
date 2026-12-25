@@ -60,7 +60,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0.25", ClampMax = "3.0"))
 	float MouseSensitivity = 1.0f;
 
+	/** Eğitim bir kez tamamlandı mı? */
+	UPROPERTY(BlueprintReadOnly, Category = "Progress")
+	bool bTrainingCompleted = false;
+
+	/** Eğitimin senaryo listesindeki yeri: beş senaryodan sonra gelir */
+	static constexpr int32 TrainingIndex = 5;
+
 	// ----------------- İŞLEVLER -----------------
+	/** Menü açılınca seçili gelen kayıt: eğitim bitmediyse eğitim, bittiyse ilk senaryo */
+	UFUNCTION(BlueprintPure, Category = "Scenario")
+	int32 GetFirstMenuIndex() const { return bTrainingCompleted ? 0 : TrainingIndex; }
+
+	UFUNCTION(BlueprintCallable, Category = "Progress")
+	void MarkTrainingCompleted();
+
+	/** Kilide bakmadan haritayı açar (yeniden başlatma için) */
+	void LaunchScenario(UScenarioDataAsset* ScenarioAsset, EMissionDifficulty Difficulty);
+
 	UFUNCTION(BlueprintCallable, Category = "Scenario")
 	void RefreshScenarioCatalog();
 

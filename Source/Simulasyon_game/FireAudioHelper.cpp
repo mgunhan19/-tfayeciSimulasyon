@@ -494,6 +494,11 @@ USoundWave* UFireAudioHelper::GetGearZipSound()
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Gear_Zip.wav"), 1);
 }
 
+USoundWave* UFireAudioHelper::GetLadderStepSound()
+{
+	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Ladder_Step.wav"), 1);
+}
+
 USoundWave* UFireAudioHelper::GetGearBuckleSound()
 {
 	return CreateSoundFromWav(TEXT("FireSimulation/Audio/Gear_Buckle.wav"), 1);

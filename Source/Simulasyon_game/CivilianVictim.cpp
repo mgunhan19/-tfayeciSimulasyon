@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CivilianVictim.h"
+#include "SceneNames.h"
 #include "FireHintSubsystem.h"
 #include "FirefighterCharacter.h"
 #include "FireActor.h"
@@ -227,11 +228,7 @@ void ACivilianVictim::FindEscapeTarget()
 	// Önce apartman giriş kapısını bul (kapı eşiğine doğru kaçış)
 	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 	{
-#if WITH_EDITOR
-		const FString Label = It->GetActorLabel();
-#else
-		const FString Label = It->GetName();
-#endif
+		const FString Label = SceneNames::Get(*It);
 		if (Label.Contains(TEXT("Apt_Door_Front")) || Label.Contains(TEXT("Apt_Doorway_Front")))
 		{
 			EscapeTargetLocation = It->GetActorLocation();

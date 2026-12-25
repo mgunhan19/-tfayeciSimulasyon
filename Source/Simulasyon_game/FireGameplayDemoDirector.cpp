@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FireGameplayDemoDirector.h"
+#include "SceneNames.h"
 #include "FirefighterCharacter.h"
 #include "FireTruckVehicle.h"
 #include "FireStationPole.h"
@@ -361,11 +362,7 @@ AFireActor* AFireGameplayDemoDirector::FindFireByKeyword(const FString& Keyword)
 	{
 		AFireActor* Fire = *It;
 		if (!Fire || Fire->IsExtinguished()) continue;
-#if WITH_EDITOR
-		const FString Lbl = Fire->GetActorLabel();
-#else
-		const FString Lbl = Fire->GetName();
-#endif
+		const FString Lbl = SceneNames::Get(Fire);
 		if (Lbl.Contains(Keyword, ESearchCase::IgnoreCase) || Fire->GetName().Contains(Keyword, ESearchCase::IgnoreCase))
 		{
 			return Fire;
